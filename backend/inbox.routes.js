@@ -31,7 +31,11 @@ router.get('/', async (req, res) => {
     const query = `
       MATCH (me {id: $userId})-[:CONNECTED_TO]-(other)
       RETURN DISTINCT
-        other.id as other_id, 
+        coalesce(toString(other.id), elementId(other)) as other_id,
+        CASE WHEN toString(me.id) <= toString(other.id)
+          THEN 'conn_' + coalesce(toString(me.id), elementId(me)) + '_' + coalesce(toString(other.id), elementId(other))
+          ELSE 'conn_' + coalesce(toString(other.id), elementId(other)) + '_' + coalesce(toString(me.id), elementId(me))
+        END as connection_id,
         other.name as other_name,
         other.founder as other_founder_name,
         other.firm_name as other_firm,
@@ -54,7 +58,7 @@ router.get('/', async (req, res) => {
       const headline = isInvestor ? r.get('other_firm') : r.get('other_company');
 
       return {
-        connection_id: `conn_${r.get('other_id')}`, // Synthetic ID
+        connection_id: r.get('connection_id'),
         other_user_id: r.get('other_id'),
         other_user_role: role,
         other_user_name: name,
@@ -77,3 +81,4 @@ router.get('/', async (req, res) => {
 });
 
 module.exports = router;
+
