@@ -22,6 +22,10 @@ function ensureSchema() {
         receiver_avatar TEXT NOT NULL DEFAULT '',
         message TEXT NOT NULL DEFAULT '',
         status TEXT NOT NULL CHECK (status IN ('PENDING', 'ACCEPTED', 'REJECTED', 'CANCELLED')),
+        connection_active BOOLEAN NOT NULL DEFAULT TRUE,
+        removal_status TEXT NOT NULL DEFAULT 'NONE',
+        removal_requested_by TEXT,
+        removal_responded_at TIMESTAMPTZ,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         responded_at TIMESTAMPTZ
       );
@@ -29,6 +33,10 @@ function ensureSchema() {
         ON demo_connection_requests (receiver_id, status, created_at DESC);
       CREATE INDEX IF NOT EXISTS demo_connection_outgoing_idx
         ON demo_connection_requests (sender_id, status, created_at DESC);
+      ALTER TABLE demo_connection_requests ADD COLUMN IF NOT EXISTS connection_active BOOLEAN NOT NULL DEFAULT TRUE;
+      ALTER TABLE demo_connection_requests ADD COLUMN IF NOT EXISTS removal_status TEXT NOT NULL DEFAULT 'NONE';
+      ALTER TABLE demo_connection_requests ADD COLUMN IF NOT EXISTS removal_requested_by TEXT;
+      ALTER TABLE demo_connection_requests ADD COLUMN IF NOT EXISTS removal_responded_at TIMESTAMPTZ;
     `).catch(error => {
       schemaPromise = null;
       throw error;
@@ -127,7 +135,7 @@ router.get('/:userId/incoming', async (req, res) => {
     await ensureSchema();
     const result = await pool.query(`
       SELECT * FROM demo_connection_requests
-      WHERE receiver_id = $1 AND status IN ('PENDING', 'ACCEPTED')
+      WHERE receiver_id = $1 AND status IN ('PENDING', 'ACCEPTED') AND (status = 'PENDING' OR connection_active = TRUE)
       ORDER BY created_at DESC
     `, [String(req.params.userId).slice(0, 160)]);
     res.json(result.rows.map(mapRequest));
@@ -142,7 +150,7 @@ router.get('/:userId/outgoing', async (req, res) => {
     await ensureSchema();
     const result = await pool.query(`
       SELECT * FROM demo_connection_requests
-      WHERE sender_id = $1 AND status IN ('PENDING', 'ACCEPTED')
+      WHERE sender_id = $1 AND status IN ('PENDING', 'ACCEPTED') AND (status = 'PENDING' OR connection_active = TRUE)
       ORDER BY created_at DESC
     `, [String(req.params.userId).slice(0, 160)]);
     res.json(result.rows.map(mapRequest));
@@ -180,5 +188,61 @@ router.post('/:id/respond', async (req, res) => {
   }
 });
 
+router.get('/:userId/removal-status/:id', async (req, res) => {
+  const userId = String(req.params.userId || '');
+  try {
+    await ensureSchema();
+    const result = await pool.query(`SELECT removal_status, removal_requested_by FROM demo_connection_requests
+      WHERE id = $1 AND (sender_id = $2 OR receiver_id = $2)`, [String(req.params.id || ''), userId]);
+    if (!result.rows[0]) return res.status(404).json({ error: 'Connection not found.' });
+    res.json({ status: result.rows[0].removal_status || 'NONE', requestedBy: result.rows[0].removal_requested_by });
+  } catch (error) {
+    console.error('Demo connection removal status failed:', error.message);
+    res.status(503).json({ error: 'Connection status is temporarily unavailable.' });
+  }
+});
+
+router.post('/:id/remove-request', async (req, res) => {
+  const id = String(req.params.id || '');
+  const userId = String(req.body?.userId || '');
+  try {
+    await ensureSchema();
+    const result = await pool.query(`UPDATE demo_connection_requests SET removal_status = 'PENDING',
+      removal_requested_by = $2, removal_responded_at = NULL
+      WHERE id = $1 AND status = 'ACCEPTED' AND connection_active = TRUE
+        AND (sender_id = $2 OR receiver_id = $2) AND removal_status IN ('NONE', 'REJECTED')
+      RETURNING removal_status`, [id, userId]);
+    if (result.rows[0]) return res.json({ status: result.rows[0].removal_status });
+    const current = await pool.query('SELECT connection_active, removal_status FROM demo_connection_requests WHERE id = $1 AND (sender_id = $2 OR receiver_id = $2)', [id, userId]);
+    if (!current.rows[0]) return res.status(404).json({ error: 'Active connection not found.' });
+    if (current.rows[0].removal_status === 'PENDING') return res.json({ status: 'PENDING' });
+    return res.status(409).json({ error: 'This connection is already removed or unavailable.' });
+  } catch (error) {
+    console.error('Demo connection removal request failed:', error.message);
+    res.status(503).json({ error: 'Could not request connection removal.' });
+  }
+});
+
+router.post('/:id/remove-respond', async (req, res) => {
+  const id = String(req.params.id || '');
+  const userId = String(req.body?.userId || '');
+  const decision = String(req.body?.decision || '').toUpperCase();
+  if (!['ACCEPTED', 'REJECTED'].includes(decision)) return res.status(400).json({ error: 'Choose whether to agree to removal.' });
+  try {
+    await ensureSchema();
+    const result = await pool.query(`UPDATE demo_connection_requests SET removal_status = $3,
+      connection_active = CASE WHEN $3 = 'ACCEPTED' THEN FALSE ELSE TRUE END, removal_responded_at = NOW()
+      WHERE id = $1 AND status = 'ACCEPTED' AND removal_status = 'PENDING'
+        AND removal_requested_by <> $2 AND (sender_id = $2 OR receiver_id = $2)
+      RETURNING removal_status`, [id, userId, decision]);
+    if (!result.rows[0]) return res.status(409).json({ error: 'No removal request is waiting for your agreement.' });
+    res.json({ status: result.rows[0].removal_status });
+  } catch (error) {
+    console.error('Demo connection removal decision failed:', error.message);
+    res.status(503).json({ error: 'Could not record your decision.' });
+  }
+});
+
 module.exports = router;
+
 
