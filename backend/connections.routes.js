@@ -214,6 +214,100 @@ router.get('/connected', async (req, res) => {
     }
 });
 
+router.post('/remove-request', async (req, res) => {
+    const userId = String(req.auth?.id || req.get('x-user-id') || '');
+    const connectionId = String(req.body?.connectionId || '');
+    if (!userId || !connectionId) return res.status(400).json({ error: 'A connected profile is required.' });
+    const session = driver.session();
+    try {
+        const result = await session.run(`
+            MATCH (me {id: $userId})-[:CONNECTED_TO]-(other)
+            WITH me, other,
+                CASE WHEN toString(me.id) <= toString(other.id)
+                    THEN 'conn_' + toString(me.id) + '_' + toString(other.id)
+                    ELSE 'conn_' + toString(other.id) + '_' + toString(me.id) END AS pairId
+            WHERE pairId = $connectionId
+            WITH me, other,
+                CASE WHEN toString(me.id) <= toString(other.id) THEN me ELSE other END AS nodeA,
+                CASE WHEN toString(me.id) <= toString(other.id) THEN other ELSE me END AS nodeB
+            MERGE (nodeA)-[r:CONNECTION_REMOVAL_REQUEST]->(nodeB)
+            ON CREATE SET r.status = 'PENDING', r.requestedBy = $userId, r.requestedAt = datetime()
+            ON MATCH SET r.status = CASE WHEN r.status = 'REJECTED' THEN 'PENDING' ELSE r.status END,
+                r.requestedBy = CASE WHEN r.status = 'REJECTED' THEN $userId ELSE r.requestedBy END,
+                r.requestedAt = CASE WHEN r.status = 'REJECTED' THEN datetime() ELSE r.requestedAt END
+            RETURN r.status AS status
+        `, { userId, connectionId });
+        if (!result.records.length) return res.status(404).json({ error: 'This profile is not an active connection.' });
+        const status = result.records[0].get('status');
+        if (status === 'ACCEPTED') return res.status(409).json({ error: 'This connection has already been removed.' });
+        res.json({ status });
+    } catch (error) {
+        console.error('Connection removal request failed:', error.message);
+        res.status(500).json({ error: 'Could not request connection removal.' });
+    } finally { await session.close(); }
+});
+
+router.get('/remove-status/:connectionId', async (req, res) => {
+    const userId = String(req.auth?.id || req.get('x-user-id') || '');
+    const connectionId = String(req.params.connectionId || '');
+    if (!userId) return res.status(400).json({ error: 'Missing user ID.' });
+    const session = driver.session();
+    try {
+        const result = await session.run(`
+            MATCH (me {id: $userId})-[r:CONNECTION_REMOVAL_REQUEST]-(other)
+            WITH me, other, r,
+                CASE WHEN toString(me.id) <= toString(other.id)
+                    THEN 'conn_' + toString(me.id) + '_' + toString(other.id)
+                    ELSE 'conn_' + toString(other.id) + '_' + toString(me.id) END AS pairId
+            WHERE pairId = $connectionId
+            RETURN r.status AS status, r.requestedBy AS requestedBy, elementId(r) AS requestId
+            ORDER BY r.requestedAt DESC LIMIT 1
+        `, { userId, connectionId });
+        if (!result.records.length) return res.json({ status: 'NONE' });
+        const row = result.records[0];
+        res.json({ status: row.get('status'), requestedBy: row.get('requestedBy'), requestId: row.get('requestId') });
+    } catch (error) {
+        console.error('Connection removal status failed:', error.message);
+        res.status(500).json({ error: 'Could not load connection removal status.' });
+    } finally { await session.close(); }
+});
+
+router.post('/remove-respond', async (req, res) => {
+    const userId = String(req.auth?.id || req.get('x-user-id') || '');
+    const requestId = String(req.body?.requestId || '');
+    const decision = String(req.body?.decision || '').toUpperCase();
+    if (!userId || !requestId || !['ACCEPTED', 'REJECTED'].includes(decision)) {
+        return res.status(400).json({ error: 'Choose whether to agree to the removal request.' });
+    }
+    const session = driver.session();
+    try {
+        const result = await session.run(`
+            MATCH (me {id: $userId})-[r:CONNECTION_REMOVAL_REQUEST]-(other)
+            WHERE elementId(r) = $requestId AND r.status = 'PENDING' AND r.requestedBy <> $userId
+            SET r.status = $decision, r.respondedBy = $userId, r.respondedAt = datetime()
+            WITH me, other, r
+            CALL {
+                WITH me, other
+                OPTIONAL MATCH (me)-[c:CONNECTED_TO]-(other)
+                WITH c WHERE c IS NOT NULL AND $decision = 'ACCEPTED'
+                DELETE c
+                RETURN count(c) AS removed
+            }
+            WITH me, other, r
+            OPTIONAL MATCH (sender)-[accepted:REQUESTED_CONNECTION {status: 'ACCEPTED'}]->(receiver)
+            WHERE (sender = me AND receiver = other) OR (sender = other AND receiver = me)
+            SET accepted.status = CASE WHEN $decision = 'ACCEPTED' THEN 'REMOVED' ELSE accepted.status END,
+                accepted.removedAt = CASE WHEN $decision = 'ACCEPTED' THEN datetime() ELSE accepted.removedAt END
+            RETURN r.status AS status
+        `, { userId, requestId, decision });
+        if (!result.records.length) return res.status(409).json({ error: 'No removal request is waiting for your agreement.' });
+        res.json({ status: result.records[0].get('status') });
+    } catch (error) {
+        console.error('Connection removal decision failed:', error.message);
+        res.status(500).json({ error: 'Could not record your decision.' });
+    } finally { await session.close(); }
+});
+
 router.get('/requests/incoming', async (req, res) => {
     const userId = req.headers['x-user-id'];
     if (!userId) return res.status(400).json({ error: 'Missing x-user-id header' });
@@ -387,3 +481,4 @@ router.post('/accept/:id', async (req, res) => {
 });
 
 module.exports = router;
+
