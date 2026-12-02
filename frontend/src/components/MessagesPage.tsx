@@ -113,7 +113,7 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
 
   // Investment Flow State
   const [showInvModal, setShowInvModal] = useState(false);
-  const [invStatus, setInvStatus] = useState<'NONE' | 'REPORTED' | 'PENDING_FOUNDER' | 'ACCEPTED' | 'REJECTED'>('NONE');
+  const [invStatus, setInvStatus] = useState<'NONE' | 'REPORTED' | 'PENDING_FOUNDER' | 'ACCEPTED' | 'REJECTED' | 'REMOVED'>('NONE');
   const [investmentRemoval, setInvestmentRemoval] = useState<{ status: string; requestedBy?: string }>({ status: 'NONE' });
   const [connectionRemoval, setConnectionRemoval] = useState<{ status: string; requestedBy?: string; requestId?: string }>({ status: 'NONE' });
   const [invFormData, setInvFormData] = useState({ round: 'Seed', year: new Date().getFullYear().toString(), amount: '' });
@@ -962,7 +962,6 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
                   {investmentRemoval.status !== 'PENDING' && <button onClick={() => void requestRemoval('investment')} className="ml-2 text-xs font-bold text-red-700">Request removal</button>}
                 </div>
               )}
-
               {investmentRemoval.status === 'PENDING' && <div className="bg-amber-50 border-b border-amber-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3"><span className="text-sm font-semibold text-amber-950">{investmentRemoval.requestedBy === currentUser.id ? 'Waiting for the other person to agree to remove this investment record.' : 'The other person requested to remove this investment record.'}</span>{investmentRemoval.requestedBy !== currentUser.id && <div className="flex gap-2"><button onClick={() => respondToRemoval('investment', 'REJECTED')} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold">Keep record</button><button onClick={() => respondToRemoval('investment', 'ACCEPTED')} className="rounded-lg bg-red-600 px-3 py-2 text-xs font-bold text-white">Agree to remove</button></div>}</div>}
               {invStatus === 'REMOVED' && <div className="bg-slate-100 border-b border-slate-200 px-4 py-3 text-sm font-semibold text-slate-700">Both people agreed to remove this investment from shared activity. The record is retained for history.</div>}
 
@@ -1269,5 +1268,6 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
     </div >
   );
 }
+
 
 
