@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 24573)
+Total output lines: 1619
+
 [
   {
     "name": "Alexander Girau",
@@ -752,185 +755,7 @@
     "about": "Storonsky co-founded Revolut in 2015. Revolut's public company information describes him as a co-founder and non-executive board member following the CEO transition; older profiles calling him current CEO are outdated.",
     "experience": "Revolut (Co-founder; former CEO; non-executive board role per company profile); Credit Suisse and Lehman Brothers (trading roles in public biographies).",
     "education": "MSc, Applied Physics and Mathematics, Moscow Institute of Physics and Technology; postgraduate economics study at the New Economic School (public biographies).",
-    "pastInvestments": "No individual external investment portfolio verified in the linked company source. Revolut is the founder company.",
-    "companyFunding": "Revolut has raised private capital and received regulatory approvals in multiple jurisdictions. Private valuation and ownership can change; no current figure is asserted.",
-    "primaryDomain": "Fintech, digital banking, payments, consumer financial services",
-    "website": "https://www.revolut.com/",
-    "profileSource": "https://www.revolut.com/ro-RO/discover-our-company/",
-    "dataStatus": "Role wording updated to distinguish his founder history from current board status; check the current company leadership page for changes. Updated 2026-11-01. Operating age and trend checked against linked company announcements/filings; age is approximate by founding year. Updated 2026-11-01.",
-    "companyFoundedYear": 2015,
-    "companyTenureLabel": "Operating since 2015 · about 11 years (as of Nov 2026)",
-    "companyMaturity": "Established · 10+ years",
-    "companyTrendSummary": "Revolut reported 2025 revenue of $6.0B, up 46% from $4.0B in 2024, and profit before tax of $2.3B, up 57%. Its retail customer base reached 68.3M, 30% above 2024; it reported five consecutive years of net profitability.",
-    "trendSource": "https://www.revolut.com/news/revolut_reports_record_profit_of_2_3bn_for_2025_as_revenue_surges_to_6bn/",
-    "fundingHistory": [
-      {
-        "round": "Series A",
-        "year": 2016,
-        "amount": 15000000,
-        "source": "https://assets.revolut.com/pdf/annualreport2025.pdf"
-      },
-      {
-        "round": "Series B",
-        "year": 2017,
-        "amount": 66000000,
-        "source": "https://assets.revolut.com/pdf/annualreport2025.pdf"
-      },
-      {
-        "round": "Series C",
-        "year": 2018,
-        "amount": 250000000,
-        "source": "https://www.revolut.com/news/revolut_raises_250m_at_1_7b_valuation_targets_100m_users_in_the_next_five_years_/"
-      },
-      {
-        "round": "Series D",
-        "year": 2020,
-        "amount": 580000000,
-        "source": "https://www.revolut.com/news/revolut_raises_500_million_in_series_d_funding_as_it_sets_sight_on_profitability_and_daily_adoption_in_2020_/"
-      },
-      {
-        "round": "Series E",
-        "year": 2021,
-        "amount": 800000000,
-        "source": "https://www.revolut.com/en-US/news/revolut_raises_800m_series_e_funding_from_softbank_vision_fund_2_and_tiger_global/"
-      }
-    ],
-    "trendSources": [
-      "https://www.revolut.com/news/revolut_reports_record_profit_of_2_3bn_for_2025_as_revenue_surges_to_6bn/",
-      "https://assets.revolut.com/pdf/annualreport2025.pdf",
-      "https://www.revolut.com/news/revolut_raises_250m_at_1_7b_valuation_targets_100m_users_in_the_next_five_years_/",
-      "https://www.revolut.com/news/revolut_raises_500_million_in_series_d_funding_as_it_sets_sight_on_profitability_and_daily_adoption_in_2020_/",
-      "https://www.revolut.com/en-US/news/revolut_raises_800m_series_e_funding_from_softbank_vision_fund_2_and_tiger_global/"
-    ],
-    "otherLinks": [
-      {
-        "label": "Company site",
-        "url": "https://www.revolut.com/"
-      },
-      {
-        "label": "Biography source",
-        "url": "https://www.revolut.com/ro-RO/discover-our-company/"
-      },
-      {
-        "label": "Company and trend source",
-        "url": "https://www.revolut.com/news/revolut_reports_record_profit_of_2_3bn_for_2025_as_revenue_surges_to_6bn/"
-      },
-      {
-        "label": "Company trend source",
-        "url": "https://assets.revolut.com/pdf/annualreport2025.pdf"
-      },
-      {
-        "label": "Company trend source",
-        "url": "https://www.revolut.com/news/revolut_raises_250m_at_1_7b_valuation_targets_100m_users_in_the_next_five_years_/"
-      },
-      {
-        "label": "Company trend source",
-        "url": "https://www.revolut.com/news/revolut_raises_500_million_in_series_d_funding_as_it_sets_sight_on_profitability_and_daily_adoption_in_2020_/"
-      },
-      {
-        "label": "Company trend source",
-        "url": "https://www.revolut.com/en-US/news/revolut_raises_800m_series_e_funding_from_softbank_vision_fund_2_and_tiger_global/"
-      }
-    ],
-    "linkedin": "https://uk.linkedin.com/in/nstoronsky"
-  },
-  {
-    "name": "Guillaume Pousaz",
-    "company": "Checkout.com",
-    "domain": "checkout.com",
-    "headline": "Founder & CEO at Checkout.com",
-    "avatar": "https://assets-global.website-files.com/64db80a5e88c6b1723ff7649/64db80a5e88c6b1723ff7e96_c1cbd4da-9ccf-4063-8a14-48219b44c4ec_Guillaume-Pousaz-Mobile.webp",
-    "avatarSource": "https://www.checkout.com/leadership",
-    "about": "Pousaz founded Checkout.com, a global payments technology company. The company started in 2012 as Opus Payments and later adopted the Checkout.com brand. Pousaz is publicly identified as founder and CEO; verify current title against company leadership information.",
-    "experience": "Checkout.com (Founder & CEO); Opus Payments (Founder; predecessor business).",
-    "education": "Education details are not consistently provided in the linked company materials; not asserted here.",
-    "pastInvestments": "Founder/operator history: Opus Payments and Checkout.com. No outside personal investment portfolio verified.",
-    "companyFunding": "Checkout.com has raised institutional venture capital. Reported valuations and round totals have changed over time; this profile avoids stating a potentially stale amount.",
-    "primaryDomain": "Payments infrastructure, fintech, commerce technology",
-    "website": "https://www.checkout.com/",
-    "profileSource": "https://www.checkout.com/leadership/guillaume-pousaz",
-    "dataStatus": "Company and founder role checked against company materials; the founding timeline and current executive title should be confirmed on the latest company page. Updated 2026-11-01. Operating age and trend checked against linked company announcements/filings; age is approximate by founding year. Updated 2026-11-01.",
-    "companyFoundedYear": 2012,
-    "companyTenureLabel": "Operating since 2012 · about 14 years (as of Nov 2026)",
-    "companyMaturity": "Established · 10+ years",
-    "companyTrendSummary": "Checkout.com reported 45% year-on-year net revenue growth in its core business and a profitable end to 2024; 40+ merchants processed over $1B annually on its network. In 2025, it reported more than $300B in payment volume and a return to full-year EBITDA profitability.",
-    "trendSource": "https://www.checkout.com/newsroom/checkout-com-achieves-45-growth-and-sets-stage-for-return-to-profitability",
-    "fundingHistory": [
-      {
-        "round": "Series A",
-        "year": 2019,
-        "amount": 230000000,
-        "source": "https://www.checkout.com/mission"
-      },
-      {
-        "round": "Series B",
-        "year": 2020,
-        "amount": 150000000,
-        "source": "https://www.checkout.com/mission"
-      },
-      {
-        "round": "Series C",
-        "year": 2021,
-        "amount": 450000000,
-        "source": "https://www.checkout.com/newsroom/checkout-triples-valuation-to-15bn-with-450m"
-      },
-      {
-        "round": "Series D",
-        "year": 2022,
-        "amount": 1000000000,
-        "source": "https://www.checkout.com/newsroom/checkout-com-raises-1-billion-in-series-d-amid-major-us-market-push"
-      }
-    ],
-    "trendSources": [
-      "https://www.checkout.com/newsroom/checkout-com-achieves-45-growth-and-sets-stage-for-return-to-profitability",
-      "https://www.checkout.com/mission",
-      "https://www.checkout.com/newsroom/checkout-triples-valuation-to-15bn-with-450m",
-      "https://www.checkout.com/newsroom/checkout-com-raises-1-billion-in-series-d-amid-major-us-market-push"
-    ],
-    "otherLinks": [
-      {
-        "label": "Company site",
-        "url": "https://www.checkout.com/"
-      },
-      {
-        "label": "Biography source",
-        "url": "https://www.checkout.com/leadership/guillaume-pousaz"
-      },
-      {
-        "label": "Company and trend source",
-        "url": "https://www.checkout.com/newsroom/checkout-com-achieves-45-growth-and-sets-stage-for-return-to-profitability"
-      },
-      {
-        "label": "Company trend source",
-        "url": "https://www.checkout.com/mission"
-      },
-      {
-        "label": "Company trend source",
-        "url": "https://www.checkout.com/newsroom/checkout-triples-valuation-to-15bn-with-450m"
-      },
-      {
-        "label": "Company trend source",
-        "url": "https://www.checkout.com/newsroom/checkout-com-raises-1-billion-in-series-d-amid-major-us-market-push"
-      }
-    ],
-    "linkedin": "https://ch.linkedin.com/in/guillaumepousaz"
-  },
-  {
-    "name": "Sebastian Siemiatkowski",
-    "company": "Klarna",
-    "domain": "klarna.com",
-    "headline": "Co-founder & CEO at Klarna",
-    "avatar": "https://images.ctfassets.net/4pxjo1vaz7xk/MTcwMjA0MTg5MzY5Njc/2f3f3b564a9a17ec342e17e0c31dffc0/rsz_1sebastian_siemiatkowski_ceo.jpg",
-    "avatarSource": "https://www.klarna.com/international/blog/sebastian-siemiatkowski-svarar-pa-agnes-wolds-tweets/",
-    "about": "Siemiatkowski co-founded Klarna in Sweden in 2005 with Niklas Adalberth and Victor Jacobsson. Klarna provides payments and shopping services. Current CEO wording should be checked against the company's latest governance disclosures.",
-    "experience": "Klarna (Co-founder; CEO); earlier sales and entrepreneurial roles described in public interviews.",
-    "education": "Education details are not stated in the linked company source; omitted rather than inferred.",
-    "pastInvestments": "No personal outside investment portfolio verified. Klarna is his founder/operator company.",
-    "companyFunding": "Klarna completed its US public listing in 2025; market capitalization changes continuously. This profile does not provide live share-price or valuation data.",
-    "primaryDomain": "Payments, commerce, consumer finance, shopping services",
-    "website": "https://www.klarna.com/",
-    "profileSource": "https://www.klarna.com/international/about-us/",
-    "dataStatus": "Founder details checked against company history; current executive title and market data must be confirmed from current filings. Updated 2026-11-01. Operating age and trend checked against linked company announcements/filings; age is approximate by founding year. Updated 2026-11-01.",
+    "pastInvestments": "No individual external investment port…2573 tokens truncated…ng year. Updated 2026-11-01.",
     "companyFoundedYear": 2005,
     "companyTenureLabel": "Operating since 2005 · about 21 years (as of Nov 2026)",
     "companyMaturity": "Established · 10+ years",
@@ -1595,5 +1420,25 @@
         "url": "https://ir.bumble.com/news/news-details/2026/Bumble-Inc--Announces-Second-Quarter-2026-Results/default.aspx"
       }
     ]
+  },
+  {
+    "name": "Ricky Sahu",
+    "company": "1upHealth",
+    "domain": "Healthcare technology",
+    "headline": "Co-founder of 1upHealth; healthcare data interoperability",
+    "avatar": null,
+    "about": "Ricky Sahu co-founded 1upHealth, a healthcare data interoperability company. The bundled StartupForge sample database includes this founder profile; check the linked company sources for current role details.",
+    "experience": "1upHealth — Co-founder; public sources have also described Sahu as Founder & CTO.",
+    "education": "Education is not listed in the verified profile sources used here.",
+    "pastInvestments": "This profile describes founder history only; no personal investment portfolio is asserted.",
+    "primaryDomain": "Healthcare technology, health data interoperability",
+    "website": "https://1up.health/",
+    "profileSource": "https://1up.health/news/3-22-2022-succeeding-in-tech/",
+    "dataStatus": "Added because 1upHealth is present in the sample founder database and was missing from the searchable directory. Co-founder role checked against 1upHealth's own published material. Current role and funding details are not inferred from the sample CSV.",
+    "otherLinks": [
+      { "label": "1upHealth company site", "url": "https://1up.health/" },
+      { "label": "Company article identifying Ricky Sahu as founder & CTO", "url": "https://1up.health/news/3-22-2022-succeeding-in-tech/" }
+    ]
   }
 ]
+
