@@ -299,9 +299,10 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
 
   // 3. Poll Investment Status (when chat is open)
   useEffect(() => {
-    if (!currentConnectionId) return;
+    if (!currentConnectionId || showInvModal) return;
 
     let checking = false;
+    let cancelled = false;
     const checkStatus = async () => {
       if (checking) return;
       checking = true;
@@ -313,18 +314,19 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
         });
         if (!res.ok) throw new Error(`Investment status failed (${res.status})`);
         const data = await res.json();
+        if (cancelled) return;
 
         setInvStatus(data.status || 'NONE');
         setInvestmentRemoval({ status: data.removalStatus || 'NONE', requestedBy: data.removalRequestedBy });
         if (data.deal) setInvFormData({ round: String(data.deal.round), year: String(data.deal.year), amount: String(data.deal.amount) });
-      } catch (e) { console.error(e); }
+      } catch (e) { if (!cancelled) console.error(e); }
       finally { checking = false; }
     };
 
     void checkStatus();
     const interval = setInterval(checkStatus, invStatus === 'PENDING_FOUNDER' ? 4000 : 8000);
-    return () => clearInterval(interval);
-  }, [currentConnectionId, currentUser.id, currentUser.isDemo, invStatus]);
+    return () => { cancelled = true; clearInterval(interval); };
+  }, [currentConnectionId, currentUser.id, currentUser.isDemo, invStatus, showInvModal]);
 
   useEffect(() => {
     if (!currentConnectionId) { setConnectionRemoval({ status: 'NONE' }); return; }
