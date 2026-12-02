@@ -777,6 +777,30 @@ function App() {
         iResults = merge(iResults, 'investor');
       }
 
+      // Keep the bundled directory searchable even when the live profile API
+      // or RAG service is unavailable. Match both people and their company/fund.
+      const normalizeSearchText = (value: unknown) => String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+      const normalizedQuery = normalizeSearchText(query);
+      const localMatches = (profiles: any[], role: 'founder' | 'investor') => profiles
+        .map((profile, index) => ({ profile, index }))
+        .filter(({ profile }) => normalizedQuery && [profile.name, profile.company, profile.firm_name, profile.headline]
+          .some(value => normalizeSearchText(value).includes(normalizedQuery)))
+        .map(({ profile, index }) => ({
+          id: role === 'founder' ? `founder-${index}` : `investor-${profile.id}`,
+          text: role === 'founder'
+            ? `Company: ${profile.company || profile.name}. Founder: ${profile.name}.`
+            : `Investor name: ${profile.name}. Firm: ${profile.firm_name || profile.company || profile.headline}.`
+        }));
+      const mergeLocal = (existing: any[], additions: any[]) => {
+        const seenIds = new Set(existing.map(item => String(item.id)));
+        const seenText = existing.map(item => normalizeSearchText(item.text));
+        return [...existing, ...additions.filter(item =>
+          !seenIds.has(String(item.id)) && !seenText.some(text => text.includes(normalizeSearchText(item.text.split('.')[0].split(':').slice(1).join(':'))))
+        )];
+      };
+      fResults = mergeLocal(fResults, localMatches(foundersData as any[], 'founder'));
+      iResults = mergeLocal(iResults, localMatches(investorsData as any[], 'investor'));
+
       if (requestId === searchRequestId.current) {
         setRagResults({ founders: fResults, investors: iResults });
       }
@@ -1246,6 +1270,7 @@ function App() {
 }
 
 export default App;
+
 
 
 
