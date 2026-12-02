@@ -841,21 +841,22 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
             <div className="p-4">
               <div className="flex items-center justify-between mb-3 px-1">
                 <h2 className="text-lg font-bold text-slate-900 tracking-tight">Messages</h2>
+                {incomingRemovalRequests.map(request => (
+                  <div key={request.requestId} className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                    <p className="text-sm font-bold text-amber-950">{request.requesterName} requested to remove your connection.</p>
+                    {request.requesterHeadline && <p className="mt-0.5 text-xs text-amber-800">{request.requesterHeadline}</p>}
+                    <div className="mt-2 flex gap-2">
+                      <button onClick={() => respondToIncomingConnectionRemoval(request, 'REJECTED')} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold">Keep connection</button>
+                      <button onClick={() => respondToIncomingConnectionRemoval(request, 'ACCEPTED')} className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-bold text-white">Agree to remove</button>
+                    </div>
+                  </div>
+                ))}
+
                 <div className="flex items-center gap-1 px-2 py-0.5 bg-white rounded-full border border-emerald-100 shadow-sm" title="End-to-End Encrypted">
                   <Lock className="w-2.5 h-2.5 text-emerald-600" />
                   <span className="text-[9px] font-bold text-emerald-700 tracking-wide">SECURE</span>
                 </div>
               </div>
-              {incomingRemovalRequests.map(request => (
-                <div key={request.requestId} className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
-                  <p className="text-sm font-bold text-amber-950">{request.requesterName} requested to remove your connection.</p>
-                  {request.requesterHeadline && <p className="mt-0.5 text-xs text-amber-800">{request.requesterHeadline}</p>}
-                  <div className="mt-2 flex gap-2">
-                    <button onClick={() => respondToIncomingConnectionRemoval(request, 'REJECTED')} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold">Keep connection</button>
-                    <button onClick={() => respondToIncomingConnectionRemoval(request, 'ACCEPTED')} className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-bold text-white">Agree to remove</button>
-                  </div>
-                </div>
-              ))}
               <div className="relative group">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 group-focus-within:text-slate-600 transition-colors" />
                 <input
