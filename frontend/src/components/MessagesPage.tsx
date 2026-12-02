@@ -342,40 +342,6 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
     return () => { cancelled = true; clearInterval(interval); };
   }, [currentConnectionId, currentUser.id, currentUser.isDemo]);
 
-  useEffect(() => {
-    let cancelled = false;
-    const loadIncomingRemovalRequests = async () => {
-      try {
-        const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
-        const url = currentUser.isDemo
-          ? `${apiUrl}/api/demo-connections/${encodeURIComponent(currentUser.id)}/removal-incoming`
-          : `${apiUrl}/connections/removal-requests/incoming`;
-        const res = await apiFetch(url, { headers: { 'x-user-id': currentUser.id } });
-        if (!res.ok) return;
-        const data = await res.json();
-        if (!cancelled) setIncomingRemovalRequests(Array.isArray(data) ? data : []);
-      } catch (error) { console.error('Incoming removal requests failed:', error); }
-    };
-    void loadIncomingRemovalRequests();
-    const interval = setInterval(loadIncomingRemovalRequests, 8000);
-    return () => { cancelled = true; clearInterval(interval); };
-  }, [currentUser.id, currentUser.isDemo]);
-
-  const respondToIncomingConnectionRemoval = async (request: { requestId: string }, decision: 'ACCEPTED' | 'REJECTED') => {
-    try {
-      const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
-      const url = currentUser.isDemo
-        ? `${apiUrl}/api/demo-connections/${encodeURIComponent(request.requestId)}/remove-respond`
-        : `${apiUrl}/connections/remove-respond`;
-      const body = currentUser.isDemo ? { userId: currentUser.id, decision } : { requestId: request.requestId, decision };
-      const res = await apiFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-user-id': currentUser.id }, body: JSON.stringify(body) });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Could not record your decision.');
-      setIncomingRemovalRequests(previous => previous.filter(item => item.requestId !== request.requestId));
-      if (decision === 'ACCEPTED') setConnectionRemoval({ status: 'ACCEPTED' });
-    } catch (error) { window.alert(error instanceof Error ? error.message : 'Could not record your decision.'); }
-  };
-
   const requestRemoval = async (kind: 'connection' | 'investment') => {
     if (!currentConnectionId) return;
     const label = kind === 'connection' ? 'connection' : 'confirmed investment record';
