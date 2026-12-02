@@ -99,12 +99,22 @@ router.get('/status/:connectionId', async (req, res) => {
   const connectionId = String(req.params.connectionId || '');
   if (!userId || !connectionId) return res.status(400).json({ error: 'Missing connection or user.' });
   try {
-    const connection = await getAcceptedDemoConnection(connectionId, userId);
-    if (!connection) return res.status(404).json({ error: 'Accepted demo connection not found.' });
-    const result = await pool.query(`SELECT round, year, amount, approval_status, submitted_by, removal_status, removal_requested_by
-      FROM demo_investment_reports WHERE connection_id = $1 AND role = 'investor' AND amount IS NOT NULL`, [connectionId]);
+    await ensureSchema();
+    const result = await pool.query(`
+      SELECT r.round, r.year, r.amount, r.approval_status, r.submitted_by, r.removal_status, r.removal_requested_by
+      FROM demo_connection_requests c
+      LEFT JOIN LATERAL (
+        SELECT round, year, amount, approval_status, submitted_by, removal_status, removal_requested_by
+        FROM demo_investment_reports
+        WHERE connection_id = c.id AND role = 'investor' AND amount IS NOT NULL
+        ORDER BY updated_at DESC LIMIT 1
+      ) r ON TRUE
+      WHERE c.id = $1 AND c.status = 'ACCEPTED' AND c.connection_active = TRUE
+        AND ($2 = c.sender_id OR $2 = c.receiver_id)
+    `, [connectionId, userId]);
+    if (!result.rows[0]) return res.status(404).json({ error: 'Accepted demo connection not found.' });
     const report = result.rows[0];
-    if (!report) return res.json({ status: 'NONE' });
+    if (!report.submitted_by) return res.json({ status: 'NONE' });
     return res.json({ status: report.removal_status === 'ACCEPTED' ? 'REMOVED' : report.approval_status, removalStatus: report.removal_status || 'NONE', removalRequestedBy: report.removal_requested_by, deal: report.removal_status === 'ACCEPTED' ? undefined : { round: report.round, year: report.year, amount: report.amount }, investorId: report.submitted_by });
   } catch (error) {
     console.error('Demo investment status failed:', error.message);
