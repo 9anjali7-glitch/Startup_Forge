@@ -17,6 +17,7 @@ import { LandingPage } from './components/LandingPage';
 import { Toaster } from './components/ui/sonner';
 import { LogOut } from 'lucide-react';
 import { apiFetch, setAuthToken } from './apiFetch';
+import { useAccountConnections } from './useAccountConnections';
 
 // Import Data
 import foundersData from './data/founders.json';
@@ -258,6 +259,7 @@ function App() {
   // RAG Search State
   const [isSearching, setIsSearching] = useState(false);
   const [ragResults, setRagResults] = useState<{ founders: { text: string; id: string }[], investors: { text: string; id: string }[] }>({ founders: [], investors: [] });
+  const searchRequestId = useRef(0);
   const timeoutId = useRef<NodeJS.Timeout | null>(null);
 
   // COI State
@@ -280,6 +282,7 @@ function App() {
     experience: '-',
     education: '-'
   });
+  useAccountConnections(isLoggedIn, currentUser, setFollowedUsers, setConnectedUsers);
 
   // Hardcoded placeholders for now, will replace with API data
   const [users, setUsers] = useState<User[]>([
@@ -717,6 +720,7 @@ function App() {
 
   // --- RAG SEARCH INTEGRATION ---
   const performSearch = async (query: string) => {
+    const requestId = ++searchRequestId.current;
     setIsSearching(true);
     setRagResults({ founders: [], investors: [] });
 
@@ -726,7 +730,8 @@ function App() {
       // If RAG is a separate service, we need VITE_RAG_API_URL or similar.
       // For now, let's keep localhost:8000 if not defined, but ideally this should be env var.
       const ragUrl = import.meta.env.VITE_RAG_API_URL || 'http://127.0.0.1:8000';
-      const [foundersRes, investorsRes] = await Promise.all([
+      const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+      const [foundersRes, investorsRes, directoryRes] = await Promise.all([
         apiFetch(`${ragUrl}/search/founders`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -736,7 +741,9 @@ function App() {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ query, top_k: 5 })
-        }).catch(err => { console.error("Investors Fetch Err:", err); return null; })
+        }).catch(err => { console.error("Investors Fetch Err:", err); return null; }),
+        apiFetch(`${apiUrl}/api/search/profiles?q=${encodeURIComponent(query)}&limit=8`)
+          .catch(err => { console.error("Exact profile search failed:", err); return null; })
       ]);
 
       let fResults = [];
@@ -752,26 +759,45 @@ function App() {
         iResults = data.results || [];
       }
 
-      setRagResults({
-        founders: fResults,
-        investors: iResults
-      });
+      if (directoryRes?.ok) {
+        const data = await directoryRes.json();
+        const exactResults = (data.results || []).map((profile: any) => ({
+          id: String(profile.id),
+          text: `${profile.role === 'investor' ? 'Investor name' : 'Company'}: ${profile.role === 'investor' ? profile.name : profile.company}. ${profile.role === 'investor' ? 'Firm' : 'Founder'}: ${profile.role === 'investor' ? profile.company : profile.name}.`
+        }));
+        const merge = (existing: any[], role: 'founder' | 'investor') => {
+          const additions = exactResults.filter((item: any) => {
+            const profile = data.results.find((entry: any) => String(entry.id) === item.id);
+            return profile?.role === role;
+          });
+          const seenIds = new Set(existing.map((item: any) => String(item.id)));
+          return [...existing, ...additions.filter((item: any) => !seenIds.has(String(item.id)))];
+        };
+        fResults = merge(fResults, 'founder');
+        iResults = merge(iResults, 'investor');
+      }
+
+      if (requestId === searchRequestId.current) {
+        setRagResults({ founders: fResults, investors: iResults });
+      }
 
     } catch (err) {
       console.error("RAG Search failed", err);
     } finally {
-      setIsSearching(false);
+      if (requestId === searchRequestId.current) setIsSearching(false);
     }
   };
 
   const handleQueryChange = (query: string) => {
     setSearchQuery(query);
+    if (timeoutId.current) clearTimeout(timeoutId.current);
     if (query.length < 2) {
+      searchRequestId.current += 1;
       setRagResults({ founders: [], investors: [] });
+      setIsSearching(false);
       return;
     }
 
-    if (timeoutId.current) clearTimeout(timeoutId.current);
     timeoutId.current = setTimeout(() => {
       performSearch(query);
     }, 500);
@@ -1047,8 +1073,15 @@ function App() {
           user={viewingUser}
           isOwnProfile={isOwnProfile}
           isFollowing={followedUsers.has(viewingUserId)}
+          isConnected={connectedUsers.has(viewingUserId)}
           onUpdateProfile={handleUpdateProfile}
-          onFollowUser={() => handleSendConnectionRequest(viewingUserId, viewingUser.role)}
+          onFollowUser={() => handleSendConnectionRequest(
+            viewingUserId,
+            viewingUser.role,
+            viewingUser.name,
+            viewingUser.headline,
+            viewingUser.company || ''
+          )}
           userPosts={posts.filter(p => p.userId === viewingUserId)}
           onViewConflictReport={() => navigateTo('conflict-report')}
           currentUser={currentUser}
@@ -1129,6 +1162,9 @@ function App() {
           onRespondToDemoConnectionRequest={handleRespondToDemoRequest}
           onRejectRequest={handleRejectRequest}
           onFollowUser={handleSendConnectionRequest}
+          onConnectionAccepted={(userId, role, name) => setConnectedUsers(previous => new Set([
+            ...previous, userId, demoDirectoryProfileId(role, name)
+          ]))}
           onViewProfile={(userId) => navigateTo('profile', userId)}
           onNavigate={(page, userId) => {
             if (userId) navigateTo('profile', userId);

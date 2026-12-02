@@ -25,12 +25,14 @@ interface ConnectionRequest {
   userName: string;
   userHeadline: string;
   userAvatar: string;
+  userRole: string;
   mutualConnections: number;
 }
 
 interface DemoConnectionRequest {
   id: string;
   senderId: string;
+  senderRole?: string;
   senderName: string;
   senderHeadline: string;
   senderAvatar: string;
@@ -49,6 +51,7 @@ interface NetworkPageProps {
   demoAcceptedConnections?: DemoConnectionRequest[];
   onRespondToDemoConnectionRequest?: (id: string, status: 'ACCEPTED' | 'REJECTED') => Promise<void>;
   onFollowUser: (userId: string, role?: string, name?: string, headline?: string, company?: string) => Promise<boolean>;
+  onConnectionAccepted?: (userId: string, role: string, name: string) => void;
   onViewProfile: (userId: string) => void;
   onNavigate: (page: string) => void;
 
@@ -69,6 +72,7 @@ export function NetworkPage({
   demoAcceptedConnections = [],
   onRespondToDemoConnectionRequest,
   onFollowUser,
+  onConnectionAccepted,
   onViewProfile,
   onNavigate,
 
@@ -101,6 +105,7 @@ export function NetworkPage({
           userName: request.senderName,
           userHeadline: request.senderHeadline || 'StartupForge member',
           userAvatar: request.senderAvatar || 'https://cdn-icons-png.flaticon.com/512/149/149071.png',
+          userRole: request.senderRole || 'founder',
           mutualConnections: 0
         })));
         return;
@@ -117,6 +122,7 @@ export function NetworkPage({
           userName: r.sender_name || `User ${r.sender_id}`,
           userHeadline: r.sender_headline || r.sender_role || 'Founder',
           userAvatar: r.sender_avatar || 'https://cdn-icons-png.flaticon.com/512/149/149071.png',
+          userRole: String(r.sender_role || 'founder').toLowerCase(),
           mutualConnections: 0
         }));
         setRequests(mapped);
@@ -165,6 +171,8 @@ export function NetworkPage({
         const body = await response.json().catch(() => ({}));
         throw new Error(body.error || `Accept request failed (${response.status})`);
       }
+      const acceptedRequest = requests.find(request => request.id === reqId);
+      if (acceptedRequest) onConnectionAccepted?.(acceptedRequest.userId, acceptedRequest.userRole, acceptedRequest.userName);
       await fetchRequests();
     } catch (e) {
       window.alert(e instanceof Error ? e.message : 'Could not accept the connection request.');
@@ -238,12 +246,11 @@ export function NetworkPage({
                 user.name,
                 user.headline,
                 user.company || ''
-              ).then(sent => {
-                if (sent && !currentUser.isDemo) (user as any).isConnected = true;
-              });
+              );
             }
           }}
-          disabled={user.id === currentUser.id || (user.role === currentUser.role && user.name.trim().toLowerCase() === currentUser.name.trim().toLowerCase()) || isConnectedTo(user)}
+          disabled={user.id === currentUser.id || (user.role === currentUser.role && user.name.trim().toLowerCase() === currentUser.name.trim().toLowerCase()) || isConnectedTo(user) || followedUsers.has(user.id)}
+          title={followedUsers.has(user.id) ? 'Connection request sent' : undefined}
           className={`h-10 w-10 flex items-center justify-center rounded-xl transition-all shadow-sm flex-shrink-0 ${isConnectedTo(user)
             ? 'bg-emerald-50 text-emerald-600 border border-emerald-100'
             : followedUsers.has(user.id)
