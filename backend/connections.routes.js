@@ -89,7 +89,10 @@ router.post('/request', async (req, res) => {
             LIMIT 1
             MERGE (s)-[rel:REQUESTED_CONNECTION]->(r)
             ON CREATE SET rel.status = 'PENDING', rel.message = $message, rel.created_at = datetime()
-            ON MATCH SET rel.status = CASE WHEN rel.status = 'REJECTED' THEN 'PENDING' ELSE rel.status END,
+            WITH s, r, rel, rel.status AS previousStatus
+            SET rel.status = CASE WHEN previousStatus IN ['REJECTED', 'REMOVED', 'CANCELLED'] THEN 'PENDING' ELSE previousStatus END,
+                rel.created_at = CASE WHEN previousStatus IN ['REJECTED', 'REMOVED', 'CANCELLED'] THEN datetime() ELSE rel.created_at END,
+                rel.responded_at = CASE WHEN previousStatus IN ['REJECTED', 'REMOVED', 'CANCELLED'] THEN null ELSE rel.responded_at END,
                 rel.message = $message
             RETURN rel.status as status
         `, {

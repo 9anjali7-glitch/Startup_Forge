@@ -100,7 +100,7 @@ router.post('/request', async (req, res) => {
   try {
     await ensureSchema();
     const existing = await pool.query('SELECT * FROM demo_connection_requests WHERE id = $1', [id]);
-    if (existing.rows[0]?.status === 'ACCEPTED') return res.status(409).json({ error: 'Already connected.' });
+    if (existing.rows[0]?.status === 'ACCEPTED' && existing.rows[0]?.connection_active !== false) return res.status(409).json({ error: 'Already connected.' });
     if (existing.rows[0]?.status === 'PENDING') return res.json(mapRequest(existing.rows[0]));
 
     const result = await pool.query(`
@@ -114,7 +114,8 @@ router.post('/request', async (req, res) => {
         sender_headline = EXCLUDED.sender_headline, sender_avatar = EXCLUDED.sender_avatar,
         receiver_role = EXCLUDED.receiver_role, receiver_name = EXCLUDED.receiver_name,
         receiver_headline = EXCLUDED.receiver_headline, receiver_avatar = EXCLUDED.receiver_avatar,
-        message = EXCLUDED.message, status = 'PENDING', created_at = NOW(), responded_at = NULL
+        message = EXCLUDED.message, status = 'PENDING', created_at = NOW(), responded_at = NULL,
+        connection_active = TRUE, removal_status = 'NONE', removal_requested_by = NULL, removal_responded_at = NULL
       RETURNING *
     `, [
       id, senderId, String(body.senderRole).toLowerCase(), String(body.senderName).trim().slice(0, 120),
