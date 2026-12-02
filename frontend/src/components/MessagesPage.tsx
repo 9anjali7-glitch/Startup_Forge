@@ -301,7 +301,10 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
   useEffect(() => {
     if (!currentConnectionId) return;
 
+    let checking = false;
     const checkStatus = async () => {
+      if (checking) return;
+      checking = true;
       try {
         const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
         const route = currentUser.isDemo ? '/api/demo-investments' : '/api/investments';
@@ -315,12 +318,13 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
         setInvestmentRemoval({ status: data.removalStatus || 'NONE', requestedBy: data.removalRequestedBy });
         if (data.deal) setInvFormData({ round: String(data.deal.round), year: String(data.deal.year), amount: String(data.deal.amount) });
       } catch (e) { console.error(e); }
+      finally { checking = false; }
     };
 
-    checkStatus();
-    const interval = setInterval(checkStatus, 3000); // Poll every 3s
+    void checkStatus();
+    const interval = setInterval(checkStatus, invStatus === 'PENDING_FOUNDER' ? 4000 : 8000);
     return () => clearInterval(interval);
-  }, [currentConnectionId, currentUser.id]);
+  }, [currentConnectionId, currentUser.id, currentUser.isDemo, invStatus]);
 
   useEffect(() => {
     if (!currentConnectionId) { setConnectionRemoval({ status: 'NONE' }); return; }
@@ -528,32 +532,14 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
     window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
   };
 
-  const handleReportInvestment = async () => {
+  const handleReportInvestment = () => {
     if (!currentConnectionId) {
       window.alert('Open a conversation with an accepted connection before reporting an investment.');
       return;
     }
-    try {
-      const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
-      const route = currentUser.isDemo ? '/api/demo-investments' : '/api/investments';
-      const response = await apiFetch(`${apiUrl}${route}/report`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-user-id': currentUser.id
-        },
-        body: JSON.stringify({ connectionId: currentConnectionId })
-      });
-      if (!response.ok) {
-        const body = await response.json().catch(() => ({}));
-        throw new Error(body.error || `Report failed (${response.status})`);
-      }
-      setInvStatus('REPORTED');
-      setShowInvModal(true);
-    } catch (e) {
-      console.error('Investment report failed:', e);
-      window.alert(e instanceof Error ? e.message : 'Could not report this investment. Please try again.');
-    }
+    setSubmissionFeedback(null);
+    setInvStatus('REPORTED');
+    setShowInvModal(true);
   };
 
   const submitInvestment = async () => {
