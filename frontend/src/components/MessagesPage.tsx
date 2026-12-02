@@ -114,6 +114,8 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
   // Investment Flow State
   const [showInvModal, setShowInvModal] = useState(false);
   const [invStatus, setInvStatus] = useState<'NONE' | 'REPORTED' | 'PENDING_FOUNDER' | 'ACCEPTED' | 'REJECTED'>('NONE');
+  const [investmentRemoval, setInvestmentRemoval] = useState<{ status: string; requestedBy?: string }>({ status: 'NONE' });
+  const [connectionRemoval, setConnectionRemoval] = useState<{ status: string; requestedBy?: string; requestId?: string }>({ status: 'NONE' });
   const [invFormData, setInvFormData] = useState({ round: 'Seed', year: new Date().getFullYear().toString(), amount: '' });
   const [submissionFeedback, setSubmissionFeedback] = useState<string | null>(null);
   const [isAiComposerOpen, setIsAiComposerOpen] = useState(false);
@@ -309,6 +311,7 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
         const data = await res.json();
 
         setInvStatus(data.status || 'NONE');
+        setInvestmentRemoval({ status: data.removalStatus || 'NONE', requestedBy: data.removalRequestedBy });
         if (data.deal) setInvFormData({ round: String(data.deal.round), year: String(data.deal.year), amount: String(data.deal.amount) });
       } catch (e) { console.error(e); }
     };
@@ -317,6 +320,64 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
     const interval = setInterval(checkStatus, 3000); // Poll every 3s
     return () => clearInterval(interval);
   }, [currentConnectionId, currentUser.id]);
+
+  useEffect(() => {
+    if (!currentConnectionId) { setConnectionRemoval({ status: 'NONE' }); return; }
+    let cancelled = false;
+    const checkStatus = async () => {
+      try {
+        const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+        const url = currentUser.isDemo
+          ? `${apiUrl}/api/demo-connections/${encodeURIComponent(currentUser.id)}/removal-status/${encodeURIComponent(currentConnectionId)}`
+          : `${apiUrl}/connections/remove-status/${encodeURIComponent(currentConnectionId)}`;
+        const res = await apiFetch(url, { headers: { 'x-user-id': currentUser.id } });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled) setConnectionRemoval(data);
+      } catch (error) { console.error('Connection removal status failed:', error); }
+    };
+    void checkStatus();
+    const interval = setInterval(checkStatus, 5000);
+    return () => { cancelled = true; clearInterval(interval); };
+  }, [currentConnectionId, currentUser.id, currentUser.isDemo]);
+
+  const requestRemoval = async (kind: 'connection' | 'investment') => {
+    if (!currentConnectionId) return;
+    const label = kind === 'connection' ? 'connection' : 'confirmed investment record';
+    if (!window.confirm(`Request to remove this ${label}? It will be removed only if the other person agrees.`)) return;
+    try {
+      const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+      let url: string;
+      let body: Record<string, string>;
+      if (kind === 'connection' && currentUser.isDemo) {
+        url = `${apiUrl}/api/demo-connections/${encodeURIComponent(currentConnectionId)}/remove-request`;
+        body = { userId: currentUser.id };
+      } else {
+        const route = kind === 'connection' ? '/connections' : (currentUser.isDemo ? '/api/demo-investments' : '/api/investments');
+        url = `${apiUrl}${route}/${kind === 'connection' ? 'remove-request' : 'remove-request'}`;
+        body = { connectionId: currentConnectionId };
+      }
+      const res = await apiFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-user-id': currentUser.id }, body: JSON.stringify(body) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not request removal.');
+      if (kind === 'connection') setConnectionRemoval({ status: data.status || 'PENDING', requestedBy: currentUser.id });
+      else setInvestmentRemoval({ status: data.removalStatus || 'PENDING', requestedBy: currentUser.id });
+    } catch (error) { window.alert(error instanceof Error ? error.message : 'Could not request removal.'); }
+  };
+
+  const respondToRemoval = async (kind: 'connection' | 'investment', decision: 'ACCEPTED' | 'REJECTED') => {
+    if (!currentConnectionId) return;
+    try {
+      const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+      const route = kind === 'connection' ? (currentUser.isDemo ? `/api/demo-connections/${encodeURIComponent(currentConnectionId)}/remove-respond` : '/connections/remove-respond') : (currentUser.isDemo ? '/api/demo-investments/remove-respond' : '/api/investments/remove-respond');
+      const body = kind === 'connection' && currentUser.isDemo ? { userId: currentUser.id, decision } : kind === 'connection' ? { requestId: connectionRemoval.requestId, decision } : { connectionId: currentConnectionId, decision };
+      const res = await apiFetch(`${apiUrl}${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-user-id': currentUser.id }, body: JSON.stringify(body) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not record your decision.');
+      if (kind === 'connection') setConnectionRemoval({ status: data.status || 'NONE', requestedBy: connectionRemoval.requestedBy });
+      else setInvestmentRemoval({ status: data.removalStatus || 'NONE', requestedBy: investmentRemoval.requestedBy });
+    } catch (error) { window.alert(error instanceof Error ? error.message : 'Could not record your decision.'); }
+  };
 
   const downloadInvestmentAgreement = () => {
     if (invStatus !== 'ACCEPTED') return;
@@ -852,6 +913,17 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
                 </div>
               </div>
 
+              {connectionRemoval.status === 'PENDING' && (
+                <div className="bg-amber-50 border-b border-amber-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                  <span className="text-sm font-semibold text-amber-950">{connectionRemoval.requestedBy === currentUser.id ? 'Waiting for the other person to agree to remove this connection.' : 'The other person requested to remove this connection.'}</span>
+                  {connectionRemoval.requestedBy !== currentUser.id && <div className="flex gap-2"><button onClick={() => respondToRemoval('connection', 'REJECTED')} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold">Keep connection</button><button onClick={() => respondToRemoval('connection', 'ACCEPTED')} className="rounded-lg bg-red-600 px-3 py-2 text-xs font-bold text-white">Agree to remove</button></div>}
+                </div>
+              )}
+              {connectionRemoval.status === 'ACCEPTED' && <div className="bg-slate-100 border-b border-slate-200 px-4 py-3 text-sm font-semibold text-slate-700">Both people agreed to remove this connection. The connection record is retained for history.</div>}
+              {connectionRemoval.status !== 'ACCEPTED' && connectionRemoval.status !== 'PENDING' && (
+                <div className="px-4 py-2 bg-slate-50 border-b border-slate-100 flex justify-end"><button onClick={() => void requestRemoval('connection')} className="text-xs font-bold text-slate-500 hover:text-red-700">Request connection removal</button></div>
+              )}
+
               {/* NEW: Persistent Notification Bar */}
               {invStatus === 'REPORTED' && currentUser.role === 'investor' && (
                 <div className="bg-blue-50 border-b border-blue-100 px-4 py-3 flex items-center justify-between">
@@ -887,8 +959,12 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
                   <CheckCircle2 className="w-5 h-5 mr-2 text-emerald-600" />
                   <span className="font-bold text-emerald-800 text-sm">The founder accepted the investor’s reported details. Both parties can download the agreed record.</span>
                   <button onClick={downloadInvestmentAgreement} className="ml-3 bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-1.5 rounded-lg text-xs font-bold">Download matched details PDF</button>
+                  {investmentRemoval.status !== 'PENDING' && <button onClick={() => void requestRemoval('investment')} className="ml-2 text-xs font-bold text-red-700">Request removal</button>}
                 </div>
               )}
+
+              {investmentRemoval.status === 'PENDING' && <div className="bg-amber-50 border-b border-amber-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3"><span className="text-sm font-semibold text-amber-950">{investmentRemoval.requestedBy === currentUser.id ? 'Waiting for the other person to agree to remove this investment record.' : 'The other person requested to remove this investment record.'}</span>{investmentRemoval.requestedBy !== currentUser.id && <div className="flex gap-2"><button onClick={() => respondToRemoval('investment', 'REJECTED')} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold">Keep record</button><button onClick={() => respondToRemoval('investment', 'ACCEPTED')} className="rounded-lg bg-red-600 px-3 py-2 text-xs font-bold text-white">Agree to remove</button></div>}</div>}
+              {invStatus === 'REMOVED' && <div className="bg-slate-100 border-b border-slate-200 px-4 py-3 text-sm font-semibold text-slate-700">Both people agreed to remove this investment from shared activity. The record is retained for history.</div>}
 
               {/* Clear Request Banner */}
               {clearRequestPending && (
