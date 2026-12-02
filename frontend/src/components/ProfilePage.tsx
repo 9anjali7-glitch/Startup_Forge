@@ -12,6 +12,7 @@ type ProfilePageProps = {
   currentUser: User; // The logged-in user (for header)
   isOwnProfile: boolean;
   isFollowing: boolean;
+  isConnected?: boolean;
   onUpdateProfile: (user: User) => void;
   onFollowUser: () => void;
   userPosts: Post[];
@@ -41,7 +42,7 @@ const ActionItem = ({ icon, label, onClick, badge, active }: { icon: any, label:
   </button>
 );
 
-export function ProfilePage({ user, currentUser, isOwnProfile, isFollowing, onUpdateProfile, onFollowUser, userPosts, onViewConflictReport, onNavigate, onSearch, onQueryChange, ragResults, isSearching }: ProfilePageProps) {
+export function ProfilePage({ user, currentUser, isOwnProfile, isFollowing, isConnected = false, onUpdateProfile, onFollowUser, userPosts, onViewConflictReport, onNavigate, onSearch, onQueryChange, ragResults, isSearching }: ProfilePageProps) {
   const { unreadAlerts, unreadInbox } = useUnreadBadges(String(currentUser?.id || ''));
   const safeCurrentUser = currentUser || { id: 'guest', name: 'Guest', avatar: 'https://i.pravatar.cc/150?u=guest', headline: '', connections: 0, about: '', experience: '', education: '', coverImage: '' };
 
@@ -292,12 +293,13 @@ export function ProfilePage({ user, currentUser, isOwnProfile, isFollowing, onUp
                     </button>
                     <button
                       onClick={onFollowUser}
-                      className={`flex-1 md:flex-none px-6 md:px-8 py-3 rounded-2xl font-bold transition-all shadow-lg hover:-translate-y-0.5 whitespace-nowrap ${isFollowing
+                      disabled={isConnected || (isFollowing && !safeCurrentUser.isDemo)}
+                      className={`flex-1 md:flex-none px-6 md:px-8 py-3 rounded-2xl font-bold transition-all shadow-lg hover:-translate-y-0.5 whitespace-nowrap ${isConnected || isFollowing
                         ? 'bg-slate-100 text-slate-600 hover:bg-red-50 hover:text-red-600'
                         : 'bg-slate-900 text-white hover:bg-indigo-600 shadow-indigo-200'
                         }`}
                     >
-                      {isFollowing ? 'Following' : 'Follow'}
+                      {isConnected ? 'Connected' : isFollowing ? (safeCurrentUser.isDemo ? 'Cancel request' : 'Request sent') : 'Connect'}
                     </button>
                   </>
                 )}
