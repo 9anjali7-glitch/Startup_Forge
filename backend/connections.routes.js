@@ -282,8 +282,15 @@ router.post('/remove-respond', async (req, res) => {
     const session = driver.session();
     try {
         const result = await session.run(`
-            MATCH (me {id: $userId})-[r:CONNECTION_REMOVAL_REQUEST]-(other)
+            MATCH (me)-[r:CONNECTION_REMOVAL_REQUEST]-(other)
             WHERE elementId(r) = $requestId AND r.status = 'PENDING' AND r.requestedBy <> $userId
+              AND (toString(me.id) IN $userIdAliases OR elementId(me) = $userElementId
+                OR ($userRole = 'founder' AND 'Company' IN labels(me)
+                    AND toLower(trim(coalesce(me.founder, ''))) = toLower($userName)
+                    AND toLower(trim(coalesce(me.name, ''))) = toLower($organization))
+                OR ($userRole = 'investor' AND 'Investor' IN labels(me)
+                    AND toLower(trim(coalesce(me.name, ''))) = toLower($userName)
+                    AND toLower(trim(coalesce(me.firm_name, ''))) = toLower($organization)))
             SET r.status = $decision, r.respondedBy = $userId, r.respondedAt = datetime()
             WITH me, other, r
             CALL {
@@ -299,7 +306,8 @@ router.post('/remove-respond', async (req, res) => {
             SET accepted.status = CASE WHEN $decision = 'ACCEPTED' THEN 'REMOVED' ELSE accepted.status END,
                 accepted.removedAt = CASE WHEN $decision = 'ACCEPTED' THEN datetime() ELSE accepted.removedAt END
             RETURN r.status AS status
-        `, { userId, requestId, decision });
+        `, { userId, requestId, decision, userIdAliases: graphIdLookup(userId).aliases, userElementId: graphIdLookup(userId).elementId,
+            userRole: String(req.auth?.role || '').toLowerCase(), userName: String(req.auth?.name || ''), organization: String(req.auth?.organization || '') });
         if (!result.records.length) return res.status(409).json({ error: 'No removal request is waiting for your agreement.' });
         res.json({ status: result.records[0].get('status') });
     } catch (error) {
@@ -308,6 +316,37 @@ router.post('/remove-respond', async (req, res) => {
     } finally { await session.close(); }
 });
 
+router.get('/removal-requests/incoming', async (req, res) => {
+    const userId = String(req.auth?.id || req.get('x-user-id') || '');
+    if (!userId) return res.status(400).json({ error: 'Missing user ID.' });
+    const lookup = graphIdLookup(userId);
+    const session = driver.session();
+    try {
+        const result = await session.run(`
+            MATCH (me)-[r:CONNECTION_REMOVAL_REQUEST]-(requester)
+            WHERE r.status = 'PENDING' AND r.requestedBy <> $userId
+              AND (toString(me.id) IN $userIdAliases OR elementId(me) = $userElementId
+                OR ($userRole = 'founder' AND 'Company' IN labels(me)
+                    AND toLower(trim(coalesce(me.founder, ''))) = toLower($userName)
+                    AND toLower(trim(coalesce(me.name, ''))) = toLower($organization))
+                OR ($userRole = 'investor' AND 'Investor' IN labels(me)
+                    AND toLower(trim(coalesce(me.name, ''))) = toLower($userName)
+                    AND toLower(trim(coalesce(me.firm_name, ''))) = toLower($organization)))
+            RETURN DISTINCT elementId(r) AS requestId,
+                coalesce(toString(requester.id), elementId(requester)) AS requesterId,
+                CASE WHEN 'Investor' IN labels(requester) THEN requester.name
+                     ELSE coalesce(requester.founder, requester.name, requester.company) END AS requesterName,
+                CASE WHEN 'Investor' IN labels(requester) THEN requester.firm_name
+                     ELSE coalesce(requester.company, requester.name) END AS requesterHeadline
+            ORDER BY requesterName
+        `, { userId, userIdAliases: lookup.aliases, userElementId: lookup.elementId,
+            userRole: String(req.auth?.role || '').toLowerCase(), userName: String(req.auth?.name || ''), organization: String(req.auth?.organization || '') });
+        res.json(result.records.map(record => ({ requestId: record.get('requestId'), requesterId: record.get('requesterId'), requesterName: record.get('requesterName'), requesterHeadline: record.get('requesterHeadline') })));
+    } catch (error) {
+        console.error('Incoming connection removal requests failed:', error.message);
+        res.status(500).json({ error: 'Could not load connection removal requests.' });
+    } finally { await session.close(); }
+});
 router.get('/requests/incoming', async (req, res) => {
     const userId = req.headers['x-user-id'];
     if (!userId) return res.status(400).json({ error: 'Missing x-user-id header' });
