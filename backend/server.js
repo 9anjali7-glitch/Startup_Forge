@@ -339,6 +339,57 @@ app.get('/api/users/founders', async (req, res) => {
   }
 });
 
+// Exact/substring directory lookup complements semantic RAG search so a
+// specific company name (including records outside the curated UI list) is
+// still discoverable when embeddings are unavailable or rank poorly.
+app.get('/api/search/profiles', async (req, res) => {
+  const query = String(req.query.q || '').trim().slice(0, 120);
+  const parsedLimit = Number.parseInt(String(req.query.limit || '8'), 10);
+  const limit = Number.isInteger(parsedLimit) ? Math.max(1, Math.min(parsedLimit, 20)) : 8;
+  if (query.length < 2) return res.json({ results: [] });
+  if (!driver) return res.status(503).json({ error: 'Profile search is temporarily unavailable.' });
+
+  const session = driver.session();
+  try {
+    const [founders, investors] = await Promise.all([
+      session.run(`
+        MATCH (f:Company)
+        WHERE toLower(coalesce(toString(f.name), '')) CONTAINS toLower($query)
+           OR toLower(coalesce(toString(f.founder), '')) CONTAINS toLower($query)
+        WITH f
+        ORDER BY CASE WHEN toLower(coalesce(toString(f.name), '')) = toLower($query) THEN 0 ELSE 1 END,
+                 toLower(coalesce(toString(f.name), ''))
+        LIMIT $limit
+        RETURN coalesce(toString(f.id), 'neo4j:' + elementId(f)) AS id,
+               coalesce(f.founder, f.name, 'Founder') AS name,
+               f.name AS company, 'founder' AS role
+      `, { query, limit }),
+      session.run(`
+        MATCH (i:Investor)
+        WHERE toLower(coalesce(toString(i.name), '')) CONTAINS toLower($query)
+           OR toLower(coalesce(toString(i.firm_name), '')) CONTAINS toLower($query)
+        WITH i.name AS person, collect(i) AS copies
+        WITH copies[0] AS i
+        ORDER BY CASE WHEN toLower(coalesce(toString(i.name), '')) = toLower($query) THEN 0 ELSE 1 END,
+                 toLower(coalesce(toString(i.name), ''))
+        LIMIT $limit
+        RETURN coalesce(toString(i.id), 'neo4j:' + elementId(i)) AS id,
+               i.name AS name, i.firm_name AS company, 'investor' AS role
+      `, { query, limit })
+    ]);
+    const results = [
+      ...founders.records.map(record => ({ id: record.get('id'), name: record.get('name'), company: record.get('company'), role: 'founder' })),
+      ...investors.records.map(record => ({ id: record.get('id'), name: record.get('name'), company: record.get('company'), role: 'investor' }))
+    ];
+    res.json({ results });
+  } catch (error) {
+    console.error('Directory search failed:', error.message);
+    res.status(503).json({ error: 'Profile search is temporarily unavailable.' });
+  } finally {
+    await session.close();
+  }
+});
+
 /**
  * Get All Investors
  * Includes connection status relative to the requester
@@ -425,7 +476,8 @@ app.get('/api/users/:id', async (req, res) => {
   try {
     // Check Investor
     const invResult = await session.run(`
-      MATCH (u:Investor {id: $id})
+      MATCH (u:Investor)
+      WHERE toString(u.id) = $id OR elementId(u) = replace($id, 'neo4j:', '')
       RETURN u.name AS name, u.firm_name AS firm, 'Investor' AS role, 
              u.short_bio AS about, u.location AS location, u.profile_url AS avatar,
              u.domain AS domain
