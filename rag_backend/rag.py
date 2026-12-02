@@ -431,18 +431,11 @@ def chat_with_rag(query: str, history: list | None = None):
     ))
     if quick_guide and (_is_product_education_request(query) or is_investor_navigation):
         return (correction_note + "\n\n" if correction_note else "") + quick_guide
-
-    # Use the reviewed coaching responses immediately for first-turn starter
-    # questions. Follow-up turns still go to the model with their conversation
-    # history so the advice can account for the user's specifics.
     if not history and re.search(
-        r"\b(follow.?up|no reply|hasn['’]?t replied|not replied|meeting|intro|pitch|feedback|"
-        r"conflict|concern|overlap|investor.*question|question.*investor|offer|negotia|next steps?|"
-        r"explain.*startup|startup.*explain)\b",
+        r"\b(follow.?up|no reply|hasn['’]?t replied|not replied|meeting|intro|pitch|feedback|conflict|concern|overlap|investor.*question|question.*investor|offer|negotia|next steps?|explain.*startup|startup.*explain)\b",
         q_lower,
     ):
         return _assistant_coaching_answer(query)
-
     f_res = query_founders(query, k=40)
     i_res = query_investors(query, k=40)
     f_docs = f_res.get("documents", [[]])[0]
@@ -491,7 +484,6 @@ def chat_with_rag(query: str, history: list | None = None):
         i_docs = []
     elif wants_investor and not wants_founder:
         f_docs = []
-
     context_str = "\n".join([*("Founder: " + d for d in f_docs), *("Investor: " + d for d in i_docs)])
     system_prompt = """You are StartupForge's helpful, plain-language product and investment research guide. Help new users navigate, understand founders and investors, search records, interpret conflicts, and learn general startup investment concepts. Give direct practical answers, explain jargon, and suggest a useful next step. Aim for about 120 words and no more than five bullets unless the user asks for detail; avoid repeating advice.
 
@@ -844,4 +836,3 @@ def assist_with_chat(message: str, history: list, user_context: str = ""):
         "The hosted AI service didn’t respond. Check the Gemini API key, model setting, and network connection, then try again. "
         "Your message has not been changed or sent."
     )
-
