@@ -243,6 +243,25 @@ router.post('/:id/remove-respond', async (req, res) => {
   }
 });
 
+router.get('/:userId/removal-incoming', async (req, res) => {
+  const userId = String(req.params.userId || '');
+  try {
+    await ensureSchema();
+    const result = await pool.query(`SELECT id, sender_id, sender_name, sender_headline, receiver_id, receiver_name, receiver_headline, removal_requested_by
+      FROM demo_connection_requests WHERE status = 'ACCEPTED' AND connection_active = TRUE
+        AND removal_status = 'PENDING' AND removal_requested_by <> $1
+        AND (sender_id = $1 OR receiver_id = $1) ORDER BY created_at DESC`, [userId]);
+    res.json(result.rows.map(row => ({
+      requestId: row.id,
+      requesterName: row.sender_id === row.removal_requested_by ? row.sender_name : row.receiver_name,
+      requesterHeadline: row.sender_id === row.removal_requested_by ? row.sender_headline : row.receiver_headline,
+    })));
+  } catch (error) {
+    console.error('Demo incoming removal requests failed:', error.message);
+    res.status(503).json({ error: 'Could not load removal requests.' });
+  }
+});
+
 module.exports = router;
 
 
