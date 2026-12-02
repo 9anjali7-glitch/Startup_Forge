@@ -55,7 +55,7 @@ async function requireAuthenticatedSessions(req, res, next) {
     if (claimedUserId && claimedUserId !== String(account.user_id)) {
       return res.status(403).json({ error: 'This session cannot act as another user.' });
     }
-    req.auth = { id: String(account.user_id), name: account.name, role: account.role };
+    req.auth = { id: String(account.user_id), name: account.name, role: account.role, organization: account.organization };
     req.headers['x-user-id'] = req.auth.id;
     req.headers['x-user-role'] = req.auth.role;
     if (req.body && typeof req.body === 'object') {
