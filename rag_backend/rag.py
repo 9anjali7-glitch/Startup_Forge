@@ -30,7 +30,7 @@ OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "").rstrip("/")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3:0.6b")
 
 
-def _generate_openai_reply(messages):
+def _generate_openai_reply(messages, timeout_seconds=18, max_output_tokens=1200):
     try:
         system_instruction = next(
             (item.get("content", "") for item in messages if item.get("role") == "system"), ""
@@ -47,9 +47,9 @@ def _generate_openai_reply(messages):
                 "model": OPENAI_MODEL,
                 "instructions": system_instruction,
                 "input": input_messages,
-                "max_output_tokens": 1200,
+                "max_output_tokens": max_output_tokens,
             },
-            timeout=httpx.Timeout(18.0, connect=4.0),
+            timeout=httpx.Timeout(timeout_seconds, connect=min(4.0, timeout_seconds)),
         )
         response.raise_for_status()
         output = response.json().get("output", [])
@@ -68,11 +68,11 @@ def _generate_openai_reply(messages):
     return None
 
 
-def generate_model_reply(messages, temperature=0.35, allow_local_fallback=True):
+def generate_model_reply(messages, temperature=0.35, allow_local_fallback=True, fast=False):
     """Use the selected hosted model, with local Ollama only for legacy callers."""
     openai_first = AI_PROVIDER in ("openai", "chatgpt")
     if openai_first and OPENAI_API_KEY:
-        answer = _generate_openai_reply(messages)
+        answer = _generate_openai_reply(messages, timeout_seconds=12 if fast else 18, max_output_tokens=600 if fast else 1200)
         if answer:
             return answer
 
@@ -90,11 +90,11 @@ def generate_model_reply(messages, temperature=0.35, allow_local_fallback=True):
         ]
         payload = {
             "contents": contents,
-            "generationConfig": {"temperature": temperature, "maxOutputTokens": 1200},
+            "generationConfig": {"temperature": temperature, "maxOutputTokens": 600 if fast else 1200},
         }
         if system_instruction:
             payload["systemInstruction"] = {"parts": [{"text": system_instruction}]}
-        models = list(dict.fromkeys((GEMINI_MODEL, GEMINI_FALLBACK_MODEL)))
+        models = [GEMINI_MODEL] if fast else list(dict.fromkeys((GEMINI_MODEL, GEMINI_FALLBACK_MODEL)))
         for model in models:
             for attempt in range(1):
                 try:
@@ -102,7 +102,7 @@ def generate_model_reply(messages, temperature=0.35, allow_local_fallback=True):
                         f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                         headers={"x-goog-api-key": GEMINI_API_KEY},
                         json=payload,
-                        timeout=httpx.Timeout(18.0, connect=4.0),
+                        timeout=httpx.Timeout(12.0 if fast else 18.0, connect=4.0),
                     )
                     response.raise_for_status()
                     candidates = response.json().get("candidates", [])
@@ -123,7 +123,7 @@ def generate_model_reply(messages, temperature=0.35, allow_local_fallback=True):
                         break
                 break
 
-    if not openai_first and OPENAI_API_KEY:
+    if not fast and not openai_first and OPENAI_API_KEY:
         answer = _generate_openai_reply(messages)
         if answer:
             return answer
@@ -149,7 +149,7 @@ def generate_model_reply(messages, temperature=0.35, allow_local_fallback=True):
         except Exception as exc:
             print(f"Local Ollama chat unavailable: {exc}")
 
-    if MISTRAL_CLIENT:
+    if MISTRAL_CLIENT and not fast:
         try:
             response = MISTRAL_CLIENT.chat.complete(
                 model=MISTRAL_MODEL, messages=messages, temperature=temperature
@@ -773,6 +773,16 @@ def assist_with_chat(message: str, history: list, user_context: str = ""):
         message,
         re.IGNORECASE,
     )) and not bool(re.search(r"\bemail\b", message, re.IGNORECASE))
+    context = user_context.strip()[:3000]
+    has_recent_chat = bool(re.search(r"Recent conversation:\s*\S", context))
+    if not history and not has_recent_chat and not explicit_chat_copy_request and re.search(
+        r"\b(follow.?up|no reply|hasn['’]?t replied|not replied|meeting|intro|pitch|feedback|"
+        r"conflict|concern|overlap|investor.*question|question.*investor|offer|negotia|next steps?|"
+        r"explain.*startup|startup.*explain)\b",
+        message,
+        re.IGNORECASE,
+    ):
+        return _assistant_coaching_answer(message)
     system_prompt = (
         "You are StartupForge's conversational AI helper for founder and investor networking. Have a real back-and-forth conversation: "
         "answer the user's actual question, help reason through the situation, and ask one specific follow-up question only when it would "
@@ -798,7 +808,7 @@ def assist_with_chat(message: str, history: list, user_context: str = ""):
     })
     # This inbox assistant must use a hosted general-purpose model. The tiny
     # local fallback is suitable for local profile search but was echoing users.
-    answer = generate_model_reply(messages, temperature=0.4, allow_local_fallback=False)
+    answer = generate_model_reply(messages, temperature=0.4, allow_local_fallback=False, fast=True)
     if answer:
         # The small local model can ignore instructions. Enforce the product's
         # chat-only flow before returning any generated text to the UI.
