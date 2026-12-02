@@ -116,6 +116,7 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
   const [invStatus, setInvStatus] = useState<'NONE' | 'REPORTED' | 'PENDING_FOUNDER' | 'ACCEPTED' | 'REJECTED' | 'REMOVED'>('NONE');
   const [investmentRemoval, setInvestmentRemoval] = useState<{ status: string; requestedBy?: string }>({ status: 'NONE' });
   const [connectionRemoval, setConnectionRemoval] = useState<{ status: string; requestedBy?: string; requestId?: string }>({ status: 'NONE' });
+  const [incomingRemovalRequests, setIncomingRemovalRequests] = useState<Array<{ requestId: string; requesterName: string; requesterHeadline?: string }>>([]);
   const [invFormData, setInvFormData] = useState({ round: 'Seed', year: new Date().getFullYear().toString(), amount: '' });
   const [submissionFeedback, setSubmissionFeedback] = useState<string | null>(null);
   const [isAiComposerOpen, setIsAiComposerOpen] = useState(false);
@@ -340,6 +341,40 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
     const interval = setInterval(checkStatus, 5000);
     return () => { cancelled = true; clearInterval(interval); };
   }, [currentConnectionId, currentUser.id, currentUser.isDemo]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadIncomingRemovalRequests = async () => {
+      try {
+        const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+        const url = currentUser.isDemo
+          ? `${apiUrl}/api/demo-connections/${encodeURIComponent(currentUser.id)}/removal-incoming`
+          : `${apiUrl}/connections/removal-requests/incoming`;
+        const res = await apiFetch(url, { headers: { 'x-user-id': currentUser.id } });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled) setIncomingRemovalRequests(Array.isArray(data) ? data : []);
+      } catch (error) { console.error('Incoming removal requests failed:', error); }
+    };
+    void loadIncomingRemovalRequests();
+    const interval = setInterval(loadIncomingRemovalRequests, 8000);
+    return () => { cancelled = true; clearInterval(interval); };
+  }, [currentUser.id, currentUser.isDemo]);
+
+  const respondToIncomingConnectionRemoval = async (request: { requestId: string }, decision: 'ACCEPTED' | 'REJECTED') => {
+    try {
+      const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+      const url = currentUser.isDemo
+        ? `${apiUrl}/api/demo-connections/${encodeURIComponent(request.requestId)}/remove-respond`
+        : `${apiUrl}/connections/remove-respond`;
+      const body = currentUser.isDemo ? { userId: currentUser.id, decision } : { requestId: request.requestId, decision };
+      const res = await apiFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-user-id': currentUser.id }, body: JSON.stringify(body) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not record your decision.');
+      setIncomingRemovalRequests(previous => previous.filter(item => item.requestId !== request.requestId));
+      if (decision === 'ACCEPTED') setConnectionRemoval({ status: 'ACCEPTED' });
+    } catch (error) { window.alert(error instanceof Error ? error.message : 'Could not record your decision.'); }
+  };
 
   const requestRemoval = async (kind: 'connection' | 'investment') => {
     if (!currentConnectionId) return;
@@ -811,6 +846,16 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
                   <span className="text-[9px] font-bold text-emerald-700 tracking-wide">SECURE</span>
                 </div>
               </div>
+              {incomingRemovalRequests.map(request => (
+                <div key={request.requestId} className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                  <p className="text-sm font-bold text-amber-950">{request.requesterName} requested to remove your connection.</p>
+                  {request.requesterHeadline && <p className="mt-0.5 text-xs text-amber-800">{request.requesterHeadline}</p>}
+                  <div className="mt-2 flex gap-2">
+                    <button onClick={() => respondToIncomingConnectionRemoval(request, 'REJECTED')} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold">Keep connection</button>
+                    <button onClick={() => respondToIncomingConnectionRemoval(request, 'ACCEPTED')} className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-bold text-white">Agree to remove</button>
+                  </div>
+                </div>
+              ))}
               <div className="relative group">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 group-focus-within:text-slate-600 transition-colors" />
                 <input
