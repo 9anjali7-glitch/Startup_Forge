@@ -49,7 +49,7 @@ def _generate_openai_reply(messages):
                 "input": input_messages,
                 "max_output_tokens": 1200,
             },
-            timeout=httpx.Timeout(60.0, connect=8.0),
+            timeout=httpx.Timeout(18.0, connect=4.0),
         )
         response.raise_for_status()
         output = response.json().get("output", [])
@@ -96,13 +96,13 @@ def generate_model_reply(messages, temperature=0.35, allow_local_fallback=True):
             payload["systemInstruction"] = {"parts": [{"text": system_instruction}]}
         models = list(dict.fromkeys((GEMINI_MODEL, GEMINI_FALLBACK_MODEL)))
         for model in models:
-            for attempt in range(2):
+            for attempt in range(1):
                 try:
                     response = httpx.post(
                         f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                         headers={"x-goog-api-key": GEMINI_API_KEY},
                         json=payload,
-                        timeout=httpx.Timeout(45.0, connect=8.0),
+                        timeout=httpx.Timeout(18.0, connect=4.0),
                     )
                     response.raise_for_status()
                     candidates = response.json().get("candidates", [])
@@ -118,13 +118,9 @@ def generate_model_reply(messages, temperature=0.35, allow_local_fallback=True):
                     status_code = getattr(getattr(exc, "response", None), "status_code", None)
                     detail = f" HTTP {status_code}" if status_code else ""
                     print(f"Gemini model {model} failed ({type(exc).__name__}).{detail}")
-                    # Invalid credentials or malformed requests need config changes; transient
-                    # network, rate-limit, and server failures get one quick retry before failover.
+                    # Fail over promptly instead of repeating a slow request to the same model.
                     if status_code in (400, 401, 403):
                         break
-                    if attempt == 0 and status_code in (None, 408, 429, 500, 502, 503, 504):
-                        time.sleep(0.8)
-                        continue
                 break
 
     if not openai_first and OPENAI_API_KEY:
@@ -143,7 +139,7 @@ def generate_model_reply(messages, temperature=0.35, allow_local_fallback=True):
                     "think": False,
                     "options": {"temperature": temperature, "num_ctx": 8192, "num_predict": 512},
                 },
-                timeout=httpx.Timeout(180.0, connect=3.0),
+                timeout=httpx.Timeout(20.0, connect=3.0),
             )
             response.raise_for_status()
             answer = response.json().get("message", {}).get("content", "")
@@ -427,11 +423,23 @@ def chat_with_rag(query: str, history: list | None = None):
     if not query:
         return "Ask me about a founder, investor, funding stage, sector, or location and I’ll search the StartupForge records."
     query, correction_note = _correct_common_typos(query)
+    q_lower = query.lower()
+    quick_guide = _offline_guide_answer(query)
+    is_investor_navigation = bool(re.search(
+        r"\bhow (?:do|can) i (?:find|discover|connect with) investors\b|\bfind investors for my startup\b",
+        q_lower,
+    ))
+    if quick_guide and (_is_product_education_request(query) or is_investor_navigation):
+        return (correction_note + "\n\n" if correction_note else "") + quick_guide
+    if not history and re.search(
+        r"\b(follow.?up|no reply|hasn['’]?t replied|not replied|meeting|intro|pitch|feedback|conflict|concern|overlap|investor.*question|question.*investor|offer|negotia|next steps?|explain.*startup|startup.*explain)\b",
+        q_lower,
+    ):
+        return _assistant_coaching_answer(query)
     f_res = query_founders(query, k=40)
     i_res = query_investors(query, k=40)
     f_docs = f_res.get("documents", [[]])[0]
     i_docs = i_res.get("documents", [[]])[0]
-    q_lower = query.lower()
     # Honor explicit facets instead of allowing a loose keyword match to masquerade as a fit.
     def field_value(doc: str, field: str) -> str:
         match = re.search(r"(?:^|\s)" + re.escape(field) + r":\s*(.*?)(?=\s+[A-Za-z /_-]+:|$)", doc, re.I)
@@ -586,6 +594,10 @@ def _offline_guide_answer(query: str) -> str | None:
                 "Use **Deep Analysis / Conflict** to review direct and indirect relationship paths, **Alerts** for notifications, "
                 "and **Inbox** for messages. Profile and navigation controls appear in the app navigation. "
                 "Complete your own profile, then search a sector or ask me to explain a feature. Verify profile details with the linked source and the person directly.")
+    if re.search(r"\bhow (?:do|can) i (?:find|discover|connect with) investors\b|\bfind investors for my startup\b", q):
+        return ("Open **Network**, choose **Investors**, then search by a person's name, fund, sector, stage, or location. "
+                "Open a profile to review its focus and source links, then use **Connect** to send a request. "
+                "Treat matches as leads: verify current investment focus and availability with the investor.")
     if re.search(r"\b(conflict|conflicts|direct|indirect|deep analysis|screening)\b", q):
         return ("A **direct conflict** is an explicit first-degree relationship or shared interest recorded between the selected entities. "
                 "An **indirect conflict** is a connection through intermediaries, such as an employer, board role, or portfolio company. "
