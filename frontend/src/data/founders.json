@@ -1595,5 +1595,30 @@
         "url": "https://ir.bumble.com/news/news-details/2026/Bumble-Inc--Announces-Second-Quarter-2026-Results/default.aspx"
       }
     ]
+  },
+  {
+    "name": "Ricky Sahu",
+    "company": "1upHealth",
+    "domain": "Healthcare technology",
+    "headline": "Co-founder of 1upHealth; healthcare data interoperability",
+    "avatar": null,
+    "about": "Ricky Sahu co-founded 1upHealth, a healthcare data interoperability company. The bundled StartupForge sample database includes this founder profile; check the linked company sources for current role details.",
+    "experience": "1upHealth — Co-founder; public sources have also described Sahu as Founder & CTO.",
+    "education": "Education is not listed in the verified profile sources used here.",
+    "pastInvestments": "This profile describes founder history only; no personal investment portfolio is asserted.",
+    "primaryDomain": "Healthcare technology, health data interoperability",
+    "website": "https://1up.health/",
+    "profileSource": "https://1up.health/news/3-22-2022-succeeding-in-tech/",
+    "dataStatus": "Added because 1upHealth is present in the sample founder database and was missing from the searchable directory. Co-founder role checked against 1upHealth's own published material. Current role and funding details are not inferred from the sample CSV.",
+    "otherLinks": [
+      {
+        "label": "1upHealth company site",
+        "url": "https://1up.health/"
+      },
+      {
+        "label": "Company article identifying Ricky Sahu as founder & CTO",
+        "url": "https://1up.health/news/3-22-2022-succeeding-in-tech/"
+      }
+    ]
   }
 ]
