@@ -19,6 +19,9 @@ function ensureSchema() {
         reviewed_at TIMESTAMPTZ,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        removal_status TEXT NOT NULL DEFAULT 'NONE',
+        removal_requested_by TEXT,
+        removal_responded_at TIMESTAMPTZ,
         PRIMARY KEY (connection_id, submitted_by)
       );
       CREATE INDEX IF NOT EXISTS demo_investment_reports_connection_idx
@@ -26,6 +29,9 @@ function ensureSchema() {
       ALTER TABLE demo_investment_reports ADD COLUMN IF NOT EXISTS approval_status TEXT NOT NULL DEFAULT 'PENDING_FOUNDER';
       ALTER TABLE demo_investment_reports ADD COLUMN IF NOT EXISTS reviewed_by TEXT;
       ALTER TABLE demo_investment_reports ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ;
+      ALTER TABLE demo_investment_reports ADD COLUMN IF NOT EXISTS removal_status TEXT NOT NULL DEFAULT 'NONE';
+      ALTER TABLE demo_investment_reports ADD COLUMN IF NOT EXISTS removal_requested_by TEXT;
+      ALTER TABLE demo_investment_reports ADD COLUMN IF NOT EXISTS removal_responded_at TIMESTAMPTZ;
     `).catch(error => {
       schemaPromise = null;
       throw error;
@@ -39,7 +45,7 @@ async function getAcceptedDemoConnection(connectionId, userId) {
   const result = await pool.query(`
     SELECT id, sender_id, sender_role, receiver_id, receiver_role
     FROM demo_connection_requests
-    WHERE id = $1 AND status = 'ACCEPTED'
+    WHERE id = $1 AND status = 'ACCEPTED' AND connection_active = TRUE
       AND (sender_id = $2 OR receiver_id = $2)
   `, [connectionId, userId]);
   return result.rows[0] || null;
@@ -62,6 +68,7 @@ router.get('/updates', async (req, res) => {
       JOIN demo_connection_requests c ON c.id = r.connection_id
       WHERE c.status = 'ACCEPTED' AND r.role = 'investor'
         AND r.approval_status = 'ACCEPTED' AND r.amount IS NOT NULL
+        AND COALESCE(r.removal_status, 'NONE') <> 'ACCEPTED'
         AND ($1 = c.sender_id OR $1 = c.receiver_id)
       ORDER BY r.updated_at DESC
     `, [userId]);
@@ -94,14 +101,53 @@ router.get('/status/:connectionId', async (req, res) => {
   try {
     const connection = await getAcceptedDemoConnection(connectionId, userId);
     if (!connection) return res.status(404).json({ error: 'Accepted demo connection not found.' });
-    const result = await pool.query(`SELECT round, year, amount, approval_status, submitted_by
+    const result = await pool.query(`SELECT round, year, amount, approval_status, submitted_by, removal_status, removal_requested_by
       FROM demo_investment_reports WHERE connection_id = $1 AND role = 'investor' AND amount IS NOT NULL`, [connectionId]);
     const report = result.rows[0];
     if (!report) return res.json({ status: 'NONE' });
-    return res.json({ status: report.approval_status, deal: { round: report.round, year: report.year, amount: report.amount }, investorId: report.submitted_by });
+    return res.json({ status: report.removal_status === 'ACCEPTED' ? 'REMOVED' : report.approval_status, removalStatus: report.removal_status || 'NONE', removalRequestedBy: report.removal_requested_by, deal: report.removal_status === 'ACCEPTED' ? undefined : { round: report.round, year: report.year, amount: report.amount }, investorId: report.submitted_by });
   } catch (error) {
     console.error('Demo investment status failed:', error.message);
     return res.status(503).json({ error: 'Investment reports are temporarily unavailable.' });
+  }
+});
+
+router.post('/remove-request', async (req, res) => {
+  const userId = String(req.get('x-user-id') || '');
+  const connectionId = String(req.body?.connectionId || '');
+  if (!userId || !connectionId) return res.status(400).json({ error: 'Missing connection or user.' });
+  try {
+    const connection = await getAcceptedDemoConnection(connectionId, userId);
+    if (!connection) return res.status(404).json({ error: 'Active connection not found.' });
+    const result = await pool.query(`UPDATE demo_investment_reports SET removal_status = 'PENDING', removal_requested_by = $2,
+      removal_responded_at = NULL, updated_at = NOW()
+      WHERE connection_id = $1 AND role = 'investor' AND approval_status = 'ACCEPTED' AND amount IS NOT NULL
+        AND removal_status IN ('NONE', 'REJECTED') RETURNING removal_status`, [connectionId, userId]);
+    if (!result.rows[0]) return res.status(409).json({ error: 'No removable confirmed investment was found, or a request is already pending.' });
+    res.json({ removalStatus: result.rows[0].removal_status });
+  } catch (error) {
+    console.error('Demo investment removal request failed:', error.message);
+    res.status(503).json({ error: 'Could not request investment removal.' });
+  }
+});
+
+router.post('/remove-respond', async (req, res) => {
+  const userId = String(req.get('x-user-id') || '');
+  const connectionId = String(req.body?.connectionId || '');
+  const decision = String(req.body?.decision || '').toUpperCase();
+  if (!userId || !connectionId || !['ACCEPTED', 'REJECTED'].includes(decision)) return res.status(400).json({ error: 'A valid decision is required.' });
+  try {
+    const connection = await getAcceptedDemoConnection(connectionId, userId);
+    if (!connection) return res.status(404).json({ error: 'Active connection not found.' });
+    const result = await pool.query(`UPDATE demo_investment_reports SET removal_status = $3,
+      removal_responded_at = NOW(), updated_at = NOW()
+      WHERE connection_id = $1 AND role = 'investor' AND approval_status = 'ACCEPTED'
+        AND removal_status = 'PENDING' AND removal_requested_by <> $2 RETURNING removal_status`, [connectionId, userId, decision]);
+    if (!result.rows[0]) return res.status(409).json({ error: 'No investment removal request is waiting for your agreement.' });
+    res.json({ removalStatus: result.rows[0].removal_status });
+  } catch (error) {
+    console.error('Demo investment removal decision failed:', error.message);
+    res.status(503).json({ error: 'Could not record your decision.' });
   }
 });
 
@@ -180,4 +226,5 @@ router.post('/respond', async (req, res) => {
 });
 
 module.exports = router;
+
 
