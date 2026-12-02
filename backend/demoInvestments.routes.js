@@ -66,7 +66,7 @@ router.get('/updates', async (req, res) => {
         c.receiver_id, c.receiver_role, c.receiver_name, c.receiver_headline
       FROM demo_investment_reports r
       JOIN demo_connection_requests c ON c.id = r.connection_id
-      WHERE c.status = 'ACCEPTED' AND r.role = 'investor'
+      WHERE c.status = 'ACCEPTED' AND c.connection_active = TRUE AND r.role = 'investor'
         AND r.approval_status = 'ACCEPTED' AND r.amount IS NOT NULL
         AND COALESCE(r.removal_status, 'NONE') <> 'ACCEPTED'
         AND ($1 = c.sender_id OR $1 = c.receiver_id)
