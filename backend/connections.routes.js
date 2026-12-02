@@ -189,6 +189,31 @@ router.get('/notifications', async (req, res) => {
     }
 });
 
+router.get('/connected', async (req, res) => {
+    const userId = req.headers['x-user-id'];
+    if (!userId) return res.status(400).json({ error: 'Missing x-user-id header' });
+    const session = driver.session();
+    try {
+        const userLookup = graphIdLookup(userId);
+        const result = await session.run(`
+            MATCH (me)-[:CONNECTED_TO]-(other)
+            WHERE toString(me.id) IN $userIdAliases OR elementId(me) = $userElementId
+            RETURN DISTINCT coalesce(toString(other.id), 'neo4j:' + elementId(other)) AS other_id,
+                CASE WHEN 'Investor' IN labels(other) THEN other.name
+                     ELSE coalesce(other.founder, other.name, other.company) END AS other_name,
+                CASE WHEN 'Investor' IN labels(other) THEN 'investor' ELSE 'founder' END AS other_role
+        `, { userIdAliases: userLookup.aliases, userElementId: userLookup.elementId });
+        res.json(result.records.map(record => ({
+            id: record.get('other_id'), name: record.get('other_name'), role: record.get('other_role')
+        })));
+    } catch (error) {
+        console.error('Connected profile fetch error:', error.message);
+        res.status(500).json({ error: 'Could not load connected profiles.' });
+    } finally {
+        await session.close();
+    }
+});
+
 router.get('/requests/incoming', async (req, res) => {
     const userId = req.headers['x-user-id'];
     if (!userId) return res.status(400).json({ error: 'Missing x-user-id header' });
@@ -271,11 +296,17 @@ router.get('/requests/outgoing', async (req, res) => {
         const query = `
             MATCH (me)-[r:REQUESTED_CONNECTION {status: 'PENDING'}]->(receiver)
             WHERE toString(me.id) IN $userIdAliases OR elementId(me) = $userElementId
-            RETURN DISTINCT coalesce(toString(receiver.id), 'neo4j:' + elementId(receiver)) as receiver_id, r.status as status
+            RETURN DISTINCT coalesce(toString(receiver.id), 'neo4j:' + elementId(receiver)) as receiver_id,
+                CASE WHEN 'Investor' IN labels(receiver) THEN receiver.name
+                     ELSE coalesce(receiver.founder, receiver.name, receiver.company) END as receiver_name,
+                CASE WHEN 'Investor' IN labels(receiver) THEN 'investor' ELSE 'founder' END as receiver_role,
+                r.status as status
         `;
         const result = await session.run(query, { userIdAliases: userLookup.aliases, userElementId: userLookup.elementId });
         res.json(result.records.map(r => ({
             receiver_id: r.get('receiver_id'),
+            receiver_name: r.get('receiver_name'),
+            receiver_role: r.get('receiver_role'),
             status: r.get('status')
         })));
     } catch (err) {
