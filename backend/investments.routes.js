@@ -18,19 +18,25 @@ const driver = neo4j.driver(
  */
 router.get('/status/:connectionId', async (req, res) => {
     const { connectionId } = req.params;
+    const userId = String(req.auth?.id || '');
     if (!connectionId) return res.status(400).json({ error: "Missing connectionId" });
 
     const session = driver.session();
     try {
         // Find reports linked to this connection
         const result = await session.run(`
-            MATCH (r:InvestmentReport {connectionId: $connectionId})
+            MATCH (me {id: $userId})-[:CONNECTED_TO]-(other)
+            WITH me, other, CASE WHEN toString(me.id) <= toString(other.id)
+              THEN 'conn_' + toString(me.id) + '_' + toString(other.id)
+              ELSE 'conn_' + toString(other.id) + '_' + toString(me.id) END AS pairId
+            WHERE pairId = $connectionId
+            MATCH (r:InvestmentReport {connectionId: pairId})
             RETURN r ORDER BY r.updated_at DESC
-        `, { connectionId });
+        `, { connectionId, userId });
 
         const report = result.records.map(rec => rec.get('r').properties).find(r => r.role === 'investor' && r.amount != null);
         return report
-            ? res.json({ status: report.approvalStatus || 'PENDING_FOUNDER', deal: { round: report.round, year: report.year, amount: report.amount }, investorId: report.submittedBy })
+            ? res.json({ status: report.removalStatus === 'ACCEPTED' ? 'REMOVED' : (report.approvalStatus || 'PENDING_FOUNDER'), removalStatus: report.removalStatus || 'NONE', removalRequestedBy: report.removalRequestedBy, deal: report.removalStatus === 'ACCEPTED' ? undefined : { round: report.round, year: report.year, amount: report.amount }, investorId: report.submittedBy })
             : res.json({ status: 'NONE' });
 
     } catch (e) {
@@ -39,6 +45,59 @@ router.get('/status/:connectionId', async (req, res) => {
     } finally {
         session.close();
     }
+});
+
+router.post('/remove-request', async (req, res) => {
+    const userId = String(req.auth?.id || '');
+    const connectionId = String(req.body?.connectionId || '');
+    if (!userId || !connectionId) return res.status(400).json({ error: 'A connection is required.' });
+    const session = driver.session();
+    try {
+        const result = await session.run(`
+            MATCH (me {id: $userId})-[:CONNECTED_TO]-(other)
+            WITH me, other, CASE WHEN toString(me.id) <= toString(other.id)
+              THEN 'conn_' + toString(me.id) + '_' + toString(other.id)
+              ELSE 'conn_' + toString(other.id) + '_' + toString(me.id) END AS pairId
+            WHERE pairId = $connectionId
+            MATCH (r:InvestmentReport {connectionId: pairId, role: 'investor', approvalStatus: 'ACCEPTED'})
+            WHERE r.amount IS NOT NULL AND coalesce(r.removalStatus, 'NONE') IN ['NONE', 'REJECTED']
+            SET r.removalStatus = 'PENDING', r.removalRequestedBy = $userId,
+                r.removalRequestedAt = datetime(), r.updated_at = datetime()
+            RETURN r.removalStatus AS status
+        `, { userId, connectionId });
+        if (!result.records.length) return res.status(409).json({ error: 'No confirmed investment is available to remove, or a request is already pending.' });
+        res.json({ removalStatus: result.records[0].get('status') });
+    } catch (error) {
+        console.error('Investment removal request failed:', error.message);
+        res.status(500).json({ error: 'Could not request investment removal.' });
+    } finally { await session.close(); }
+});
+
+router.post('/remove-respond', async (req, res) => {
+    const userId = String(req.auth?.id || '');
+    const connectionId = String(req.body?.connectionId || '');
+    const decision = String(req.body?.decision || '').toUpperCase();
+    if (!userId || !connectionId || !['ACCEPTED', 'REJECTED'].includes(decision)) return res.status(400).json({ error: 'A valid decision is required.' });
+    const session = driver.session();
+    try {
+        const result = await session.run(`
+            MATCH (me {id: $userId})-[:CONNECTED_TO]-(other)
+            WITH me, other, CASE WHEN toString(me.id) <= toString(other.id)
+              THEN 'conn_' + toString(me.id) + '_' + toString(other.id)
+              ELSE 'conn_' + toString(other.id) + '_' + toString(me.id) END AS pairId
+            WHERE pairId = $connectionId
+            MATCH (r:InvestmentReport {connectionId: pairId, role: 'investor', approvalStatus: 'ACCEPTED'})
+            WHERE r.removalStatus = 'PENDING' AND r.removalRequestedBy <> $userId
+            SET r.removalStatus = $decision, r.removalRespondedBy = $userId,
+                r.removalRespondedAt = datetime(), r.updated_at = datetime()
+            RETURN r.removalStatus AS status
+        `, { userId, connectionId, decision });
+        if (!result.records.length) return res.status(409).json({ error: 'No investment removal request is waiting for your agreement.' });
+        res.json({ removalStatus: result.records[0].get('status') });
+    } catch (error) {
+        console.error('Investment removal decision failed:', error.message);
+        res.status(500).json({ error: 'Could not record your decision.' });
+    } finally { await session.close(); }
 });
 
 /**
@@ -156,6 +215,7 @@ router.get('/updates', async (req, res) => {
               END AS connectionId
             MATCH (r:InvestmentReport {connectionId: connectionId, role: 'investor', approvalStatus: 'ACCEPTED'})
             WHERE r.amount IS NOT NULL
+              AND coalesce(r.removalStatus, 'NONE') <> 'ACCEPTED'
               AND toString(r.submittedBy) IN [toString(me.id), toString(other.id)]
             WITH DISTINCT r,
               CASE WHEN 'Company' IN labels(me) THEN me ELSE other END AS founderNode,
@@ -194,4 +254,5 @@ router.get('/updates', async (req, res) => {
 });
 
 module.exports = router;
+
 
