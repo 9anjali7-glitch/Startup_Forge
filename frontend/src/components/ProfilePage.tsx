@@ -6,6 +6,9 @@ import { SearchResultsDropdown } from './SearchResultsDropdown';
 import { GrowthPredictionSection } from './GrowthPredictionSection';
 import { MobileChatOverlay } from './common/MobileChatOverlay';
 import { useUnreadBadges } from '../useUnreadBadges';
+import { apiFetch } from '../apiFetch';
+
+type ConfirmedInvestment = { company: string; founder: string; investor: string; round: string; year: string; amount: string };
 
 type ProfilePageProps = {
   user: User; // The profile being viewed
@@ -52,9 +55,31 @@ export function ProfilePage({ user, currentUser, isOwnProfile, isFollowing, isCo
   const [activeTab, setActiveTab] = useState<'posts' | 'about' | 'experience' | 'education' | 'skills'>('about');
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchExpanded, setIsSearchExpanded] = useState(false); // Mobile search
+  const [confirmedInvestments, setConfirmedInvestments] = useState<ConfirmedInvestment[]>([]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!['founder', 'investor'].includes(String(user.role || '').toLowerCase())) {
+      setConfirmedInvestments([]);
+      return;
+    }
+    const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+    const params = new URLSearchParams({ role: String(user.role), name: user.name, company: user.company || '' });
+    let active = true;
+    Promise.all([
+      apiFetch(`${apiUrl}/api/demo-investments/profile-history?${params}`).then(response => response.ok ? response.json() : []),
+      apiFetch(`${apiUrl}/api/investments/profile-history?${params}`).then(response => response.ok ? response.json() : []),
+    ]).then(([demoRows, accountRows]) => {
+      if (!active) return;
+      const rows = [...(Array.isArray(demoRows) ? demoRows : []), ...(Array.isArray(accountRows) ? accountRows : [])];
+      setConfirmedInvestments(rows.filter((row, index) => rows.findIndex(candidate =>
+        candidate.company === row.company && candidate.investor === row.investor && candidate.round === row.round && candidate.year === row.year
+      ) === index));
+    }).catch(() => { if (active) setConfirmedInvestments([]); });
+    return () => { active = false; };
+  }, [user.id, user.name, user.role, user.company]);
 
   // Close search when clicking outside
   useEffect(() => {
@@ -449,11 +474,12 @@ export function ProfilePage({ user, currentUser, isOwnProfile, isFollowing, isCo
             {activeTab === 'posts' && (
               <div className="animate-in fade-in slide-in-from-bottom-2 duration-500">
                 <h2 className="text-2xl font-bold text-slate-900 mb-6">{user.role === 'investor' ? 'Past Investments' : user.role === 'founder' ? 'Company & Funding' : 'Posts'}</h2>
-                {(user.role === 'investor' && user.pastInvestments) || (user.role === 'founder' && (user.companyFunding || user.pastInvestments || user.companyTenureLabel)) ? (
+                {(user.role === 'investor' && user.pastInvestments) || (user.role === 'founder' && (user.companyFunding || user.pastInvestments || user.companyTenureLabel || confirmedInvestments.length > 0)) ? (
                   <div className="space-y-4">
                     {user.role === 'founder' && user.companyTenureLabel && <section className="bg-indigo-50/70 p-8 rounded-2xl border border-indigo-100"><h3 className="text-sm font-bold uppercase tracking-wide text-indigo-700 mb-3">Operating history · {user.companyMaturity}</h3><p className="text-slate-700 leading-relaxed">{user.companyTenureLabel}</p>{user.companyTrendSummary && <p className="mt-3 text-slate-700 leading-relaxed">{user.companyTrendSummary}</p>}{user.trendSource && <a href={user.trendSource} target="_blank" rel="noreferrer" className="inline-flex mt-4 items-center gap-2 text-sm font-semibold text-indigo-700 hover:underline">Company and trend source <LinkIcon className="w-4 h-4" /></a>}</section>}
                     {user.role === 'founder' && user.companyFunding && <section className="bg-slate-50 p-8 rounded-2xl border border-slate-100"><h3 className="text-sm font-bold uppercase tracking-wide text-slate-500 mb-3">Company & funding context</h3><p className="text-slate-700 whitespace-pre-wrap leading-relaxed">{user.companyFunding}</p></section>}
                     {user.pastInvestments && <section className="bg-slate-50 p-8 rounded-2xl border border-slate-100"><h3 className="text-sm font-bold uppercase tracking-wide text-slate-500 mb-3">{user.role === 'founder' ? 'Founder and investment history' : 'Selected investment history'}</h3><p className="text-slate-700 whitespace-pre-wrap leading-relaxed">{user.pastInvestments}</p></section>}
+                    {confirmedInvestments.length > 0 && <section className="bg-emerald-50/70 p-8 rounded-2xl border border-emerald-100"><h3 className="text-sm font-bold uppercase tracking-wide text-emerald-700 mb-3">Confirmed investments</h3><ul className="space-y-3">{confirmedInvestments.map((investment, index) => <li key={`${investment.company}-${investment.investor}-${investment.year}-${index}`} className="text-slate-700"><strong>{investment.round}</strong>{investment.year ? ` · ${investment.year}` : ''}{investment.amount ? ` · ${investment.amount}` : ''}<span className="block text-sm text-slate-600">{user.role === 'founder' ? `Investor: ${investment.investor}` : `Company: ${investment.company}`}</span></li>)}</ul></section>}
                   </div>
                 ) : (
                   userPosts.length > 0 ? (
