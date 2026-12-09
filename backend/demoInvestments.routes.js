@@ -94,6 +94,51 @@ router.get('/updates', async (req, res) => {
   }
 });
 
+// Only mutually confirmed deals are shown. Accepted removal requests hide them immediately.
+router.get('/profile-history', async (req, res) => {
+  const role = String(req.query.role || '').toLowerCase();
+  const name = String(req.query.name || '').trim().slice(0, 120);
+  const company = String(req.query.company || '').trim().slice(0, 160);
+  if (!['founder', 'investor'].includes(role) || name.length < 2) {
+    return res.status(400).json({ error: 'A valid profile role and name are required.' });
+  }
+  try {
+    await ensureSchema();
+    const result = await pool.query(`
+      SELECT r.round, r.year, r.amount, r.updated_at,
+        c.sender_role, c.sender_name, c.sender_headline,
+        c.receiver_role, c.receiver_name, c.receiver_headline
+      FROM demo_investment_reports r
+      JOIN demo_connection_requests c ON c.id = r.connection_id
+      WHERE c.status = 'ACCEPTED' AND c.connection_active = TRUE
+        AND r.role = 'investor' AND r.approval_status = 'ACCEPTED'
+        AND r.amount IS NOT NULL AND COALESCE(r.removal_status, 'NONE') <> 'ACCEPTED'
+        AND (($1 = 'founder' AND c.sender_role = 'founder'
+              AND (lower(c.sender_name) = lower($2) OR ($3 <> '' AND lower(c.sender_headline) = lower($3))))
+          OR ($1 = 'founder' AND c.receiver_role = 'founder'
+              AND (lower(c.receiver_name) = lower($2) OR ($3 <> '' AND lower(c.receiver_headline) = lower($3))))
+          OR ($1 = 'investor' AND c.sender_role = 'investor' AND lower(c.sender_name) = lower($2)
+              AND ($3 = '' OR lower(c.sender_headline) LIKE '%' || lower($3) || '%'))
+          OR ($1 = 'investor' AND c.receiver_role = 'investor' AND lower(c.receiver_name) = lower($2)
+              AND ($3 = '' OR lower(c.receiver_headline) LIKE '%' || lower($3) || '%')))
+      ORDER BY r.updated_at DESC
+    `, [role, name, company]);
+    const stripRole = value => String(value || '').replace(/^(?:(?:co-)?founder|ceo|investor)(?:\s*&\s*ceo)?\s+(?:at|of)\s+/i, '').trim();
+    return res.json(result.rows.map(row => {
+      const founderIsSender = row.sender_role === 'founder';
+      return {
+        company: stripRole(founderIsSender ? row.sender_headline : row.receiver_headline) || (founderIsSender ? row.sender_name : row.receiver_name),
+        founder: founderIsSender ? row.sender_name : row.receiver_name,
+        investor: founderIsSender ? row.receiver_name : row.sender_name,
+        round: row.round, year: row.year, amount: row.amount, time: row.updated_at,
+      };
+    }));
+  } catch (error) {
+    console.error('Profile investment history failed:', error.message);
+    return res.status(503).json({ error: 'Investment history is temporarily unavailable.' });
+  }
+});
+
 router.get('/status/:connectionId', async (req, res) => {
   const userId = String(req.get('x-user-id') || '');
   const connectionId = String(req.params.connectionId || '');
