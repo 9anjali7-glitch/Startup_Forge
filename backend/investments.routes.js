@@ -194,6 +194,48 @@ router.post('/respond', async (req, res) => {
     } finally { await session.close(); }
 });
 
+router.get('/profile-history', async (req, res) => {
+    const role = String(req.query.role || '').toLowerCase();
+    const name = String(req.query.name || '').trim().slice(0, 120);
+    const company = String(req.query.company || '').trim().slice(0, 160);
+    if (!['founder', 'investor'].includes(role) || name.length < 2) {
+        return res.status(400).json({ error: 'A valid profile role and name are required.' });
+    }
+    const session = driver.session();
+    try {
+        const result = await session.run(`
+            MATCH (f:Company)-[:CONNECTED_TO]-(i:Investor)
+            WITH f, i, CASE WHEN toString(f.id) < toString(i.id)
+                THEN 'conn_' + toString(f.id) + '_' + toString(i.id)
+                ELSE 'conn_' + toString(i.id) + '_' + toString(f.id) END AS connectionId
+            MATCH (r:InvestmentReport {connectionId: connectionId, role: 'investor', approvalStatus: 'ACCEPTED'})
+            WHERE r.amount IS NOT NULL AND coalesce(r.removalStatus, 'NONE') <> 'ACCEPTED'
+              AND (($role = 'founder' AND
+                    (toLower(trim(coalesce(f.founder, ''))) = toLower($name)
+                     OR toLower(trim(coalesce(f.name, ''))) = toLower($name)
+                     OR ($company <> '' AND toLower(trim(coalesce(f.name, ''))) = toLower($company))))
+                OR ($role = 'investor' AND
+                    toLower(trim(coalesce(i.name, ''))) = toLower($name)
+                    AND ($company = '' OR toLower(trim(coalesce(i.firm_name, ''))) = toLower($company))))
+            RETURN coalesce(f.name, f.company, f.founder) AS company,
+                   coalesce(f.founder, f.name) AS founder, i.name AS investor,
+                   r.round AS round, r.year AS year, r.amount AS amount,
+                   toString(r.updated_at) AS time
+            ORDER BY time DESC
+        `, { role, name, company });
+        return res.json(result.records.map(record => ({
+            company: record.get('company'), founder: record.get('founder'),
+            investor: record.get('investor'), round: record.get('round'),
+            year: record.get('year'), amount: record.get('amount'), time: record.get('time'),
+        })));
+    } catch (error) {
+        console.error('Registered profile investment history failed:', error.message);
+        return res.status(503).json({ error: 'Investment history is temporarily unavailable.' });
+    } finally {
+        await session.close();
+    }
+});
+
 /**
  * GET Updates
  * Returns confirmed investments from the network
