@@ -3,6 +3,7 @@ const { randomBytes, randomUUID, scrypt: scryptCallback, timingSafeEqual, create
 const { promisify } = require('util');
 const neo4j = require('neo4j-driver');
 const pool = require('./db');
+const { sendVerificationEmail, configured: emailConfigured } = require('./email.service');
 
 const scrypt = promisify(scryptCallback);
 const router = express.Router();
@@ -23,7 +24,27 @@ function ensureAuthSchema() {
         name TEXT NOT NULL,
         role TEXT NOT NULL CHECK (role IN ('founder', 'investor')),
         organization TEXT NOT NULL,
+        email_verified_at TIMESTAMPTZ,
+        verification_status TEXT NOT NULL DEFAULT 'not_required' CHECK (verification_status IN ('pending', 'verified', 'rejected', 'not_required')),
+        verification_token_hash CHAR(64),
+        verification_expires_at TIMESTAMPTZ,
+        email_notifications BOOLEAN NOT NULL DEFAULT FALSE,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      ALTER TABLE auth_accounts ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMPTZ;
+      ALTER TABLE auth_accounts ADD COLUMN IF NOT EXISTS verification_status TEXT DEFAULT 'not_required';
+      UPDATE auth_accounts SET verification_status = CASE WHEN role = 'founder' THEN 'pending' ELSE 'not_required' END WHERE verification_status IS NULL OR (role = 'founder' AND verification_status = 'not_required');
+      ALTER TABLE auth_accounts ALTER COLUMN verification_status SET DEFAULT 'not_required';
+      ALTER TABLE auth_accounts ALTER COLUMN verification_status SET NOT NULL;
+      ALTER TABLE auth_accounts ADD COLUMN IF NOT EXISTS verification_token_hash CHAR(64);
+      ALTER TABLE auth_accounts ADD COLUMN IF NOT EXISTS verification_expires_at TIMESTAMPTZ;
+      ALTER TABLE auth_accounts ADD COLUMN IF NOT EXISTS email_notifications BOOLEAN NOT NULL DEFAULT FALSE;
+      CREATE TABLE IF NOT EXISTS email_notification_windows (
+        account_id UUID NOT NULL REFERENCES auth_accounts(id) ON DELETE CASCADE,
+        notification_type TEXT NOT NULL,
+        context_id TEXT NOT NULL,
+        last_sent_at TIMESTAMPTZ NOT NULL,
+        PRIMARY KEY (account_id, notification_type, context_id)
       );
       CREATE TABLE IF NOT EXISTS auth_sessions (
         id UUID PRIMARY KEY,
@@ -73,6 +94,7 @@ function publicAccount(account) {
     role: account.role,
     headline: account.role === 'founder' ? `Founder at ${account.organization}` : `Investor at ${account.organization}`,
     organization: account.organization,
+    verificationStatus: account.verification_status || (account.role === 'founder' ? 'pending' : 'not_required'),
     expiresAt: account.expiresAt || account.expires_at,
   };
 }
@@ -81,7 +103,7 @@ async function authenticateToken(token) {
   if (!token || token.length > 200) return null;
   await ensureAuthSchema();
   const result = await pool.query(`
-    SELECT a.id, a.user_id, a.name, a.role, a.organization, s.expires_at
+    SELECT a.id, a.user_id, a.name, a.role, a.organization, a.verification_status, s.expires_at
     FROM auth_sessions s JOIN auth_accounts a ON a.id = s.account_id
     WHERE s.token_hash = $1 AND s.expires_at > NOW()
   `, [tokenDigest(token)]);
@@ -123,10 +145,10 @@ router.post('/register', limitAuthAttempts, async (req, res) => {
     await ensureAuthSchema();
     const passwordHash = await makePasswordHash(password);
     const inserted = await pool.query(`
-      INSERT INTO auth_accounts (id, user_id, email, password_hash, name, role, organization)
-      VALUES ($1, $2, $3, $4, $5, $6, $7)
-      RETURNING id, user_id, name, role, organization
-    `, [id, id, email, passwordHash, name, role, organization]);
+      INSERT INTO auth_accounts (id, user_id, email, password_hash, name, role, organization, verification_status)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+      RETURNING id, user_id, name, role, organization, verification_status
+    `, [id, id, email, passwordHash, name, role, organization, role === 'founder' ? 'pending' : 'not_required']);
     account = inserted.rows[0];
 
     const session = graph.session();
@@ -136,13 +158,13 @@ router.post('/register', limitAuthAttempts, async (req, res) => {
           CREATE (u:Investor {id: $id, name: $name, firm_name: $organization,
             short_bio: '', location: 'Not provided', domain: '', primary_domain: '',
             is_active_investing: true, profile_source: 'account registration',
-            verification_status: 'unverified'})
+            verification_status: 'not_required'})
         `, { id, name, organization });
       } else {
         await session.run(`
           CREATE (u:Company {id: $id, name: $organization, founder: $name,
             description: '', location: 'Not provided', domain: '',
-            profile_source: 'account registration', verification_status: 'unverified'})
+            profile_source: 'account registration', verification_status: 'pending'})
         `, { id, name, organization });
       }
       graphCreated = true;
@@ -175,7 +197,7 @@ router.post('/login', limitAuthAttempts, async (req, res) => {
   try {
     await ensureAuthSchema();
     const result = await pool.query(
-      'SELECT id, user_id, email, password_hash, name, role, organization FROM auth_accounts WHERE email = $1',
+      'SELECT id, user_id, email, password_hash, name, role, organization, verification_status, email_verified_at FROM auth_accounts WHERE email = $1',
       [email]
     );
     const account = result.rows[0];
@@ -187,6 +209,100 @@ router.post('/login', limitAuthAttempts, async (req, res) => {
   } catch (error) {
     console.error('Sign-in failed:', error.message);
     return res.status(503).json({ error: 'Sign-in is temporarily unavailable. Please retry shortly.' });
+  }
+});
+
+router.post('/verify-email', async (req, res) => {
+  const token = typeof req.body?.token === 'string' ? req.body.token : '';
+  if (token.length < 20 || token.length > 200) return res.status(400).json({ error: 'Verification link is invalid or expired.' });
+  try {
+    await ensureAuthSchema();
+    const verified = await pool.query(`
+      UPDATE auth_accounts SET email_verified_at = NOW(), verification_token_hash = NULL, verification_expires_at = NULL
+      WHERE verification_token_hash = $1 AND verification_expires_at > NOW()
+      RETURNING id, user_id, name, role, organization, verification_status
+    `, [tokenDigest(token)]);
+    if (!verified.rows.length) return res.status(400).json({ error: 'Verification link is invalid or expired. Please register again.' });
+    const account = verified.rows[0];
+    const { token: sessionToken, expiresAt } = await createSession(account);
+    return res.json({ success: true, token: sessionToken, expiresAt, user: publicAccount({ ...account, expiresAt }) });
+  } catch (error) {
+    console.error('Email verification failed:', error.message);
+    return res.status(503).json({ error: 'Email verification is temporarily unavailable.' });
+  }
+});
+
+router.get('/email-status', (_req, res) => res.json({ configured: emailConfigured() }));
+
+function requireAdmin(req, res, next) {
+  const configuredKey = process.env.ADMIN_API_KEY || '';
+  const suppliedKey = req.get('x-admin-api-key') || '';
+  const expected = Buffer.from(configuredKey);
+  const actual = Buffer.from(suppliedKey);
+  if (!configuredKey) return res.status(503).json({ error: 'Founder verification is disabled until ADMIN_API_KEY is configured.' });
+  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return res.status(401).json({ error: 'Invalid administrative credentials.' });
+  next();
+}
+
+router.get('/founder-verifications/pending', requireAdmin, async (_req, res) => {
+  try {
+    await ensureAuthSchema();
+    const pending = await pool.query(`SELECT user_id AS "userId", email, name, organization, created_at
+      FROM auth_accounts WHERE role = 'founder' AND verification_status = 'pending'
+      ORDER BY created_at ASC`);
+    return res.json({ founders: pending.rows });
+  } catch (error) {
+    console.error('Founder verification queue failed:', error.message);
+    return res.status(503).json({ error: 'Founder verification queue is temporarily unavailable.' });
+  }
+});
+
+router.get('/accounts', requireAdmin, async (_req, res) => {
+  try {
+    await ensureAuthSchema();
+    const accounts = await pool.query(`SELECT user_id AS "accountId", email, name, role, organization,
+      verification_status, email_verified_at, created_at FROM auth_accounts ORDER BY created_at ASC`);
+    return res.json({ accounts: accounts.rows });
+  } catch (error) {
+    console.error('Account roster failed:', error.message);
+    return res.status(503).json({ error: 'Account roster is temporarily unavailable.' });
+  }
+});
+
+router.post('/founder-verifications/:userId', requireAdmin, async (req, res) => {
+  const status = req.body?.status;
+  if (!['verified', 'rejected'].includes(status)) return res.status(400).json({ error: 'Status must be verified or rejected.' });
+  try {
+    await ensureAuthSchema();
+    const updated = await pool.query(`UPDATE auth_accounts SET verification_status = $2
+      WHERE user_id = $1 AND role = 'founder'
+      RETURNING user_id, name, organization, verification_status`, [req.params.userId, status]);
+    if (!updated.rows.length) return res.status(404).json({ error: 'Founder account was not found.' });
+    const founder = updated.rows[0];
+    const session = graph.session();
+    try {
+      await session.run('MATCH (u:Company {id: $id}) SET u.verification_status = $status', { id: founder.user_id, status });
+    } finally { await session.close(); }
+    return res.json({ success: true, founder });
+  } catch (error) {
+    console.error('Founder verification update failed:', error.message);
+    return res.status(503).json({ error: 'Founder verification update is temporarily unavailable.' });
+  }
+});
+
+router.put('/email-preferences', async (req, res) => {
+  const account = await authenticateToken(req.get('authorization')?.replace(/^Bearer\\s+/i, ''));
+  if (!account) return res.status(401).json({ error: 'Sign in again to continue.' });
+  const enabled = req.body?.enabled === true;
+  try {
+    const updated = await pool.query(`UPDATE auth_accounts SET email_notifications = $2
+      WHERE user_id = $1 AND ($2 = FALSE OR email_verified_at IS NOT NULL)
+      RETURNING email_notifications`, [String(account.user_id), enabled]);
+    if (!updated.rows.length) return res.status(400).json({ error: 'Verify your email before enabling notifications.' });
+    return res.json({ success: true, enabled: updated.rows[0].email_notifications });
+  } catch (error) {
+    console.error('Email preferences update failed:', error.message);
+    return res.status(503).json({ error: 'Email preferences are temporarily unavailable.' });
   }
 });
 
@@ -211,3 +327,4 @@ router.get('/me', async (req, res) => {
 });
 
 module.exports = { router, authenticateToken };
+
