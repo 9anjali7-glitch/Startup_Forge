@@ -8,12 +8,16 @@ import {
 } from 'lucide-react';
 
 interface LandingPageProps {
-    onLogin: (id: string, role: string, name: string, token?: string, organization?: string, isDemo?: boolean) => void;
+    onLogin: (id: string, role: string, name: string, token?: string, organization?: string, isDemo?: boolean, verificationStatus?: string) => void;
 }
 
 export const LandingPage = ({ onLogin }: LandingPageProps) => {
     const productionAuth = import.meta.env.PROD;
     const [name, setName] = useState('');
+    const [email, setEmail] = useState('');
+    const [password, setPassword] = useState('');
+    const [organization, setOrganization] = useState('');
+    const [isRegistering, setIsRegistering] = useState(false);
     const [role, setRole] = useState('investor');
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
@@ -21,29 +25,44 @@ export const LandingPage = ({ onLogin }: LandingPageProps) => {
     const focusLogin = () => { nameInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }); nameInputRef.current?.focus({ preventScroll: true }); };
 
     useEffect(() => {
+        const verificationToken = new URLSearchParams(window.location.search).get('verifyEmail');
+        if (verificationToken) {
+            const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+            setLoading(true);
+            apiFetch(`${apiUrl}/api/auth/verify-email`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: verificationToken }) })
+                .then(async response => { const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Email verification failed.'); setAuthToken(data.token); window.history.replaceState({}, '', window.location.pathname); onLogin(data.user.id, data.user.role, data.user.name, data.token, data.user.organization, false, data.user.verificationStatus); })
+                .catch(error => setError(error.message))
+                .finally(() => setLoading(false));
+        }
+    }, [onLogin]);
+
+    useEffect(() => {
         if (!import.meta.env.PROD || !getAuthToken()) return;
         let cancelled = false;
         apiFetch(`${import.meta.env.VITE_API_URL || 'http://localhost:3000'}/api/auth/me`)
             .then(response => response.ok ? response.json() : Promise.reject(new Error('Session expired')))
-        .then(data => { if (!cancelled && data.user) onLogin(data.user.id, data.user.role, data.user.name, getAuthToken(), data.user.organization, data.user.isDemo === true); })
+        .then(data => { if (!cancelled && data.user) onLogin(data.user.id, data.user.role, data.user.name, getAuthToken(), data.user.organization, data.user.isDemo === true, data.user.verificationStatus); })
             .catch(() => setAuthToken(''));
         return () => { cancelled = true; };
     }, [onLogin]);
 
     const handleLogin = async (e?: React.FormEvent) => {
         if (e) e.preventDefault();
-        if (!name.trim()) return setError('Please enter your name.');
         if (productionAuth) {
-            const enteredName = name.trim();
-            const normalizedName = enteredName.toLowerCase();
-            const demoName = normalizedName === 'mark suster' ? 'Mark Suster' : normalizedName === '1uphealth' ? '1upHealth' : enteredName;
-            const demoRole = normalizedName === 'mark suster' ? 'investor' : normalizedName === '1uphealth' ? 'founder' : role;
-            const demoOrganization = normalizedName === 'mark suster' ? 'Demo Investor Profile' : normalizedName === '1uphealth' ? '1upHealth sample' : 'StartupForge Demo';
-            const demoId = `demo-${demoRole}-${demoName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
-            setError('');
-            onLogin(demoId, demoRole, demoName, undefined, demoOrganization, true);
+            if (!email.trim() || password.length < 12 || (isRegistering && (!name.trim() || !organization.trim()))) return setError(isRegistering ? 'Enter your name, email, company or fund, and a password of at least 12 characters.' : 'Enter your email and password (at least 12 characters).');
+            setLoading(true); setError('');
+            try {
+                const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+                const response = await apiFetch(`${apiUrl}/api/auth/${isRegistering ? 'register' : 'login'}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(isRegistering ? { name, email, password, role, organization } : { email, password }) });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || 'Account request failed.');
+                if (data.verificationRequired) { setError(data.message); setIsRegistering(false); return; }
+                setAuthToken(data.token); onLogin(data.user.id, data.user.role, data.user.name, data.token, data.user.organization, false, data.user.verificationStatus);
+            } catch (error: any) { setError(error.message || 'Server connection failed.'); }
+            finally { setLoading(false); }
             return;
         }
+        if (!name.trim()) return setError('Please enter your name.');
         setLoading(true);
         setError('');
 
@@ -133,14 +152,19 @@ export const LandingPage = ({ onLogin }: LandingPageProps) => {
 
                         <div className="mb-8">
                             <h2 className="text-2xl font-bold text-slate-900">Welcome Back</h2>
-                            <p className="text-slate-500 mt-1">{productionAuth ? 'Sign in to your StartupForge dashboard.' : 'Access your deal flow dashboard.'}</p>
+                            <p className="text-slate-500 mt-1">{productionAuth ? (isRegistering ? 'Create an account with your own email address.' : 'Sign in to your StartupForge dashboard.') : 'Access your deal flow dashboard.'}</p>
                         </div>
 
                         <form onSubmit={handleLogin} className="space-y-5">
-                            <div>
+                            {productionAuth ? <>
+                            {isRegistering && <div><label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2 ml-1">Full name</label><input required autoComplete="name" value={name} onChange={e => setName(e.target.value)} className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-5 py-4" placeholder="Your name" /></div>}
+                            <div><label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2 ml-1">Email</label><input required type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-5 py-4" placeholder="you@example.com" /></div>
+                            <div><label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2 ml-1">Password</label><input required type="password" minLength={12} autoComplete={isRegistering ? 'new-password' : 'current-password'} value={password} onChange={e => setPassword(e.target.value)} className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-5 py-4" placeholder="At least 12 characters" /></div>
+                            {isRegistering && <div><label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2 ml-1">Company or fund</label><input required value={organization} onChange={e => setOrganization(e.target.value)} className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-5 py-4" placeholder="Company or fund name" /></div>}
+                            </> : <div>
                                 <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2 ml-1">{productionAuth ? 'Your name' : 'Full Name'}</label>
                                 <input ref={nameInputRef} type="text" autoComplete="name" value={name} onChange={e => setName(e.target.value)} className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-5 py-4 text-slate-900 font-medium placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:bg-white transition-all shadow-sm" placeholder="e.g. Mark Suster" />
-                            </div>
+                            </div>}
 
                             <div className="grid grid-cols-2 gap-3">
                                 <button
@@ -176,14 +200,16 @@ export const LandingPage = ({ onLogin }: LandingPageProps) => {
                                 disabled={loading}
                                 className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-4 rounded-2xl shadow-xl shadow-indigo-200 transition-all flex items-center justify-center gap-2"
                             >
-                                {loading ? 'Please wait...' : 'Enter Dashboard'}
+                                {loading ? 'Please wait...' : productionAuth ? (isRegistering ? 'Create account' : 'Sign in') : 'Enter Dashboard'}
                                 {!loading && <ArrowRight className="w-5 h-5" />}
                             </button>
                         </form>
 
-                        <div className="mt-6 text-center text-sm text-slate-500">
+                        {productionAuth && <div className="mt-4 text-center text-sm text-slate-500">{isRegistering ? 'Already registered?' : 'New to StartupForge?'} <button type="button" className="font-bold text-indigo-600" onClick={() => { setIsRegistering(!isRegistering); setError(''); }}>{isRegistering ? 'Sign in' : 'Create an account'}</button></div>}
+
+                        {!productionAuth && <div className="mt-6 text-center text-sm text-slate-500">
                             Try a sample: <button type="button" className="font-bold text-indigo-600 hover:underline" onClick={() => { setName('Mark Suster'); setRole('investor'); }}>Mark Suster</button> or <button type="button" className="font-bold text-emerald-600 hover:underline" onClick={() => { setName('1upHealth'); setRole('founder'); }}>1upHealth</button>
-                        </div>
+                        </div>}
                     </div>
                 </div>
             </header>
@@ -236,4 +262,5 @@ export const LandingPage = ({ onLogin }: LandingPageProps) => {
         </div>
     );
 };
+
 
