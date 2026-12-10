@@ -99,6 +99,40 @@ function publicAccount(account) {
   };
 }
 
+async function syncAccountProfile(account) {
+  const id = String(account.user_id || account.id || '');
+  if (!id || !['founder', 'investor'].includes(account.role)) throw new Error('Account profile is incomplete.');
+  const session = graph.session();
+  try {
+    if (account.role === 'investor') {
+      await session.run(`
+        MERGE (u:Investor {id: $id})
+        ON CREATE SET u.name = $name, u.firm_name = $organization,
+          u.short_bio = '', u.location = 'Not provided', u.domain = '', u.primary_domain = '',
+          u.is_active_investing = true, u.profile_source = 'account registration',
+          u.verification_status = 'not_required'
+        ON MATCH SET u.name = $name, u.firm_name = $organization
+      `, { id, name: account.name, organization: account.organization });
+    } else {
+      await session.run(`
+        MERGE (u:Company {id: $id})
+        ON CREATE SET u.name = $organization, u.founder = $name,
+          u.description = '', u.location = 'Not provided', u.domain = '',
+          u.profile_source = 'account registration',
+          u.verification_status = $verificationStatus
+        ON MATCH SET u.name = $organization, u.founder = $name
+      `, {
+        id,
+        name: account.name,
+        organization: account.organization,
+        verificationStatus: account.verification_status || 'pending',
+      });
+    }
+  } finally {
+    await session.close();
+  }
+}
+
 async function authenticateToken(token) {
   if (!token || token.length > 200) return null;
   await ensureAuthSchema();
@@ -151,25 +185,12 @@ router.post('/register', limitAuthAttempts, async (req, res) => {
     `, [id, id, email, passwordHash, name, role, organization, role === 'founder' ? 'pending' : 'not_required']);
     account = inserted.rows[0];
 
-    const session = graph.session();
     try {
-      if (role === 'investor') {
-        await session.run(`
-          CREATE (u:Investor {id: $id, name: $name, firm_name: $organization,
-            short_bio: '', location: 'Not provided', domain: '', primary_domain: '',
-            is_active_investing: true, profile_source: 'account registration',
-            verification_status: 'not_required'})
-        `, { id, name, organization });
-      } else {
-        await session.run(`
-          CREATE (u:Company {id: $id, name: $organization, founder: $name,
-            description: '', location: 'Not provided', domain: '',
-            profile_source: 'account registration', verification_status: 'pending'})
-        `, { id, name, organization });
-      }
+      await syncAccountProfile(account);
       graphCreated = true;
-    } finally {
-      await session.close();
+    } catch (graphError) {
+      // Keep authentication available while the optional graph service is offline.
+      console.error('Account graph profile sync deferred:', graphError.message);
     }
 
     const { token, expiresAt } = await createSession(account);
@@ -203,6 +224,11 @@ router.post('/login', limitAuthAttempts, async (req, res) => {
     const account = result.rows[0];
     if (!account || !(await verifyPassword(password, account.password_hash))) {
       return res.status(401).json({ error: 'Email or password is incorrect.' });
+    }
+    try {
+      await syncAccountProfile(account);
+    } catch (graphError) {
+      console.error('Sign-in graph profile sync deferred:', graphError.message);
     }
     const { token, expiresAt } = await createSession(account);
     return res.json({ success: true, token, expiresAt, user: publicAccount({ ...account, expiresAt }) });
@@ -279,10 +305,11 @@ router.post('/founder-verifications/:userId', requireAdmin, async (req, res) => 
       RETURNING user_id, name, organization, verification_status`, [req.params.userId, status]);
     if (!updated.rows.length) return res.status(404).json({ error: 'Founder account was not found.' });
     const founder = updated.rows[0];
-    const session = graph.session();
     try {
-      await session.run('MATCH (u:Company {id: $id}) SET u.verification_status = $status', { id: founder.user_id, status });
-    } finally { await session.close(); }
+      await syncAccountProfile({ ...founder, role: 'founder', verification_status: status });
+    } catch (graphError) {
+      console.error('Founder graph profile sync deferred:', graphError.message);
+    }
     return res.json({ success: true, founder });
   } catch (error) {
     console.error('Founder verification update failed:', error.message);
