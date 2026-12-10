@@ -2,13 +2,31 @@ const express = require('express');
 
 const router = express.Router();
 const FEED_URL = 'https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=D&owner=include&count=40&output=atom';
+const NEWS_FEED_URL = 'https://techcrunch.com/category/startups/feed/';
 const CACHE_TTL_MS = 5 * 60 * 1000;
+const NEWS_CACHE_TTL_MS = 5 * 60 * 1000;
 let cache = { entries: [], fetchedAt: null, expiresAt: 0, stale: true };
+let newsCache = { entries: [], fetchedAt: null, expiresAt: 0 };
 
 function decodeXml(value = '') {
   return value.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCodePoint(parseInt(code, 16)))
     .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)));
+}
+
+function parseStartupNews(xml) {
+  return [...xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)].map(([, item]) => {
+    const tag = (name) => {
+      const match = item.match(new RegExp('<' + name + '\\b[^>]*>([\\s\\S]*?)<\\/' + name + '>', 'i'));
+      return decodeXml((match?.[1] || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+    };
+    const url = tag('link');
+    const title = tag('title');
+    const publishedAt = tag('pubDate');
+    const summary = tag('description');
+    if (!title || !url || !/^https:\/\//i.test(url) || !Number.isFinite(Date.parse(publishedAt))) return null;
+    return { title, url, publishedAt: new Date(publishedAt).toISOString(), source: 'TechCrunch', summary: summary.slice(0, 500) };
+  }).filter(Boolean);
 }
 
 function parseAtom(xml) {
@@ -23,8 +41,40 @@ function parseAtom(xml) {
   }).filter(Boolean);
 }
 
-router.get('/updates', async (_req, res) => {
-  if (cache.entries.length && Date.now() < cache.expiresAt) {
+router.get('/news', async (req, res) => {
+  const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+  if (!forceRefresh && newsCache.entries.length && Date.now() < newsCache.expiresAt) {
+    return res.json({ source: 'TechCrunch Startups', sourceUrl: 'https://techcrunch.com/category/startups/', fetchedAt: newsCache.fetchedAt, stale: false, entries: newsCache.entries });
+  }
+  try {
+    const response = await fetch(NEWS_FEED_URL, {
+      headers: { 'User-Agent': 'StartupForge/1.0 (startup market updates)', Accept: 'application/rss+xml, application/xml, text/xml' },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) throw new Error(`Startup news feed returned HTTP ${response.status}`);
+    const xml = await response.text();
+    const recentAfter = Date.now() - 14 * 24 * 60 * 60 * 1000;
+    const entries = parseStartupNews(xml)
+      .filter(entry => Date.parse(entry.publishedAt) >= recentAfter)
+      .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
+      .slice(0, 15);
+    if (!entries.length) throw new Error('Startup news feed contained no recent entries');
+    newsCache = { entries, fetchedAt: new Date().toISOString(), expiresAt: Date.now() + NEWS_CACHE_TTL_MS };
+    return res.json({ source: 'TechCrunch Startups', sourceUrl: 'https://techcrunch.com/category/startups/', ...newsCache, stale: false });
+  } catch (error) {
+    console.error('Startup news feed unavailable:', error.message);
+    return res.status(newsCache.entries.length ? 200 : 503).json({
+      source: 'TechCrunch Startups', sourceUrl: 'https://techcrunch.com/category/startups/', fetchedAt: newsCache.fetchedAt,
+      stale: newsCache.entries.length > 0,
+      entries: newsCache.entries,
+      error: newsCache.entries.length ? 'Could not fetch current startup news. Showing the last cached updates.' : 'Current startup news is temporarily unavailable. Try Refresh now again shortly.',
+    });
+  }
+});
+
+router.get('/updates', async (req, res) => {
+  const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+  if (!forceRefresh && cache.entries.length && Date.now() < cache.expiresAt) {
     return res.json({ source: 'SEC EDGAR', sourceUrl: 'https://www.sec.gov/search-filings', fetchedAt: cache.fetchedAt, stale: false, entries: cache.entries });
   }
   try {
