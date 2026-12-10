@@ -5,8 +5,10 @@ const FEED_URL = 'https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&typ
 const NEWS_FEED_URL = 'https://techcrunch.com/category/startups/feed/';
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const NEWS_CACHE_TTL_MS = 5 * 60 * 1000;
+const RATES_CACHE_TTL_MS = 15 * 60 * 1000;
 let cache = { entries: [], fetchedAt: null, expiresAt: 0, stale: true };
 let newsCache = { entries: [], fetchedAt: null, expiresAt: 0 };
+let ratesCache = { records: [], fetchedAt: null, expiresAt: 0 };
 
 function decodeXml(value = '') {
   return value.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
@@ -40,6 +42,54 @@ function parseAtom(xml) {
     return { title, url: decodeXml(href), filedAt: updated || null, summary: summary.slice(0, 600), form: 'D' };
   }).filter(Boolean);
 }
+
+
+function parseTreasuryRates(xml) {
+  return [...xml.matchAll(/<entry\b[^>]*>([\s\S]*?)<\/entry>/gi)].map(([, entry]) => {
+    const field = (name) => {
+      const match = entry.match(new RegExp('<(?:[\\w.-]+:)?' + name + '\\b[^>]*>([\\s\\S]*?)</(?:[\\w.-]+:)?' + name + '\\s*>', 'i'));
+      return decodeXml((match?.[1] || '').replace(/<[^>]+>/g, '').trim());
+    };
+    const rawDate = field('NEW_DATE');
+    const date = rawDate.slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date))) return null;
+    const rate = (name) => {
+      const value = Number.parseFloat(field(name));
+      return Number.isFinite(value) ? value : null;
+    };
+    const threeMonth = rate('BC_3MONTH');
+    const twoYear = rate('BC_2YEAR');
+    const tenYear = rate('BC_10YEAR');
+    if (threeMonth === null && twoYear === null && tenYear === null) return null;
+    return { date, threeMonth, twoYear, tenYear, spread10y3m: tenYear !== null && threeMonth !== null ? Number((tenYear - threeMonth).toFixed(2)) : null };
+  }).filter(Boolean).sort((a, b) => Date.parse(b.date) - Date.parse(a.date)).slice(0, 2);
+}
+router.get('/rates', async (req, res) => {
+  const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+  if (!forceRefresh && ratesCache.records.length && Date.now() < ratesCache.expiresAt) {
+    return res.json({ source: 'U.S. Treasury', sourceUrl: 'https://home.treasury.gov/resource-center/data-chart-center/interest-rates', ...ratesCache, stale: false });
+  }
+  try {
+    const year = new Date().getUTCFullYear();
+    const url = `https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml?data=daily_treasury_yield_curve&field_tdr_date_value=${year}`;
+    const response = await fetch(url, {
+      headers: { 'User-Agent': 'StartupForge/1.0 (public Treasury market indicators)', Accept: 'application/atom+xml, application/xml, text/xml' },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) throw new Error(`Treasury rates feed returned HTTP ${response.status}`);
+    const records = parseTreasuryRates(await response.text());
+    if (!records.length) throw new Error('Treasury rates feed contained no recent records');
+    ratesCache = { records, fetchedAt: new Date().toISOString(), expiresAt: Date.now() + RATES_CACHE_TTL_MS };
+    return res.json({ source: 'U.S. Treasury', sourceUrl: 'https://home.treasury.gov/resource-center/data-chart-center/interest-rates', ...ratesCache, stale: false });
+  } catch (error) {
+    console.error('Treasury rates feed unavailable:', error.message);
+    return res.status(ratesCache.records.length ? 200 : 503).json({
+      source: 'U.S. Treasury', sourceUrl: 'https://home.treasury.gov/resource-center/data-chart-center/interest-rates',
+      records: ratesCache.records, fetchedAt: ratesCache.fetchedAt, stale: ratesCache.records.length > 0,
+      error: ratesCache.records.length ? 'Could not fetch current Treasury yields. Showing the last cached data.' : 'Treasury yield data is temporarily unavailable.',
+    });
+  }
+});
 
 router.get('/news', async (req, res) => {
   const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
