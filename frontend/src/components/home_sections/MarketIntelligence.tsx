@@ -2,6 +2,9 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, BarChart3, ExternalLink, Newspaper, X, RefreshCw, TrendingUp, Activity } from 'lucide-react';
 import { apiFetch } from '../../apiFetch';
 
+type MarketNewsEntry = { title: string; url: string; publishedAt: string; source: string; summary: string };
+type MarketNewsFeed = { entries: MarketNewsEntry[]; fetchedAt: string | null; stale: boolean; error?: string };
+
 type Insight = {
   category: string;
   title: string;
@@ -52,41 +55,59 @@ const insights: Insight[] = [
 export function MarketIntelligence({ compact = false }: { compact?: boolean }) {
   const [selected, setSelected] = useState<Insight | null>(null);
   const [live, setLive] = useState<{ entries: { title: string; url: string; filedAt: string | null; summary: string }[]; fetchedAt: string | null; stale: boolean; error?: string } | null>(null);
+  const [news, setNews] = useState<MarketNewsFeed>({ entries: [], fetchedAt: null, stale: false });
   const [refreshing, setRefreshing] = useState(false);
   const lastAutomaticRefresh = useRef(0);
-  const refreshFilings = useCallback(async () => {
+  const refreshMarketData = useCallback(async (force = false) => {
     setRefreshing(true);
-    try {
-      const ragUrl = import.meta.env.VITE_RAG_API_URL || 'http://localhost:8000';
-      const response = await apiFetch(`${ragUrl}/market/updates`, { signal: AbortSignal.timeout(12000) });
-      const data = await response.json();
-      if (!response.ok && !data.entries?.length) throw new Error(data.error || 'Live SEC filings are temporarily unavailable.');
-      setLive(data);
-    } catch (error) {
-      setLive(previous => previous ? { ...previous, stale: true, error: error instanceof Error ? error.message : 'Feed unavailable.' } : { entries: [], fetchedAt: null, stale: true, error: error instanceof Error ? error.message : 'Feed unavailable.' });
-    } finally { setRefreshing(false); }
+    lastAutomaticRefresh.current = Date.now();
+    const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+    const suffix = force ? '?refresh=1' : '';
+    const requestOptions = { signal: AbortSignal.timeout(12000) };
+    const loadFilings = async () => {
+      try {
+        const response = await apiFetch(`${apiUrl}/api/market/updates${suffix}`, requestOptions);
+        const data = await response.json();
+        if (!response.ok && !data.entries?.length) throw new Error(data.error || 'Live SEC filings are temporarily unavailable.');
+        setLive(data);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'SEC feed unavailable.';
+        setLive(previous => previous ? { ...previous, stale: true, error: message } : { entries: [], fetchedAt: null, stale: true, error: message });
+      }
+    };
+    const loadNews = async () => {
+      try {
+        const response = await apiFetch(`${apiUrl}/api/market/news${suffix}`, requestOptions);
+        const data = await response.json();
+        if (!response.ok && !data.entries?.length) throw new Error(data.error || 'Startup news is temporarily unavailable.');
+        setNews(data);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Startup news feed unavailable.';
+        setNews(previous => ({ ...previous, stale: true, error: message }));
+      }
+    };
+    try { await Promise.all([loadFilings(), loadNews()]); }
+    finally { setRefreshing(false); }
   }, []);
   useEffect(() => {
     const refreshIfDue = () => {
-      if (Date.now() - lastAutomaticRefresh.current < 24 * 60 * 60 * 1000) return;
-      lastAutomaticRefresh.current = Date.now();
-      void refreshFilings();
+      if (document.visibilityState === 'hidden' || Date.now() - lastAutomaticRefresh.current < 5 * 60 * 1000) return;
+      void refreshMarketData();
     };
     refreshIfDue();
-    // Check on resume too, since browsers may pause timers while a tab is asleep.
-    const interval = window.setInterval(refreshIfDue, 60 * 1000);
+    const interval = window.setInterval(refreshIfDue, 30 * 1000);
     document.addEventListener('visibilitychange', refreshIfDue);
     return () => {
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', refreshIfDue);
     };
-  }, [refreshFilings]);
+  }, [refreshMarketData]);
   return (
     <section className="rounded-3xl border border-slate-200 bg-white shadow-sm flex flex-col min-h-[580px]">
       <div className="rounded-t-3xl border-b border-slate-100 bg-slate-950 px-5 py-5 text-white md:px-7">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3"><div className="rounded-2xl bg-indigo-100 p-3 ring-1 ring-indigo-200"><Newspaper className="h-5 w-5 text-indigo-950" /></div><div><div className="flex flex-wrap items-center gap-2"><h3 className="text-lg font-bold">Market Intelligence</h3><span className="rounded-full bg-emerald-300 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-emerald-950 shadow-sm">{live?.fetchedAt ? `${live.stale ? 'Last source update' : 'SEC feed updated'} ${new Date(live.fetchedAt).toLocaleString()}` : 'SEC feed connecting'}</span></div><p className="mt-1 text-sm font-medium text-slate-100">Dated venture research and a live feed of public filings</p></div></div>
-          <button type="button" onClick={refreshFilings} disabled={refreshing} className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-white bg-white px-3 py-2 text-xs font-extrabold text-slate-950 shadow-sm transition-colors hover:bg-slate-100 disabled:opacity-60" aria-label="Refresh SEC filings"><RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />{refreshing ? 'Refreshing' : 'Refresh now'}</button>
+          <div className="flex items-center gap-3"><div className="rounded-2xl bg-indigo-100 p-3 ring-1 ring-indigo-200"><Newspaper className="h-5 w-5 text-indigo-950" /></div><div><div className="flex flex-wrap items-center gap-2"><h3 className="text-lg font-bold">Market Intelligence</h3><span className="rounded-full bg-emerald-300 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-emerald-950 shadow-sm">{live?.fetchedAt ? `${live.stale ? 'Last source update' : 'SEC feed updated'} ${new Date(live.fetchedAt).toLocaleString()}` : 'SEC feed connecting'}</span></div><p className="mt-1 text-sm font-medium text-slate-100">Latest startup reporting, live SEC notices and dated research</p></div></div>
+          <button type="button" onClick={() => refreshMarketData(true)} disabled={refreshing} className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-white bg-white px-3 py-2 text-xs font-extrabold text-slate-950 shadow-sm transition-colors hover:bg-slate-100 disabled:opacity-60" aria-label="Refresh SEC filings"><RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />{refreshing ? 'Refreshing feeds' : 'Refresh now'}</button>
         </div>
         <div className="mt-5 grid gap-2 sm:grid-cols-3">
           <div className="rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 shadow-sm"><p className="text-[10px] font-bold uppercase tracking-wider text-slate-200">Global VC · Q3</p><p className="mt-0.5 text-sm font-bold">$159B deployed</p></div>
@@ -95,13 +116,18 @@ export function MarketIntelligence({ compact = false }: { compact?: boolean }) {
         </div>
       </div>
       <div className="space-y-5 p-4 md:p-6">
+        <div className="rounded-2xl border border-indigo-100 bg-gradient-to-br from-indigo-50 to-sky-50 p-4 md:p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3"><div className="flex items-center gap-2"><span className="rounded-xl bg-white p-2 text-indigo-700 shadow-sm"><TrendingUp className="h-4 w-4" /></span><div><p className="text-xs font-bold text-indigo-950">Latest startup market updates</p><p className="mt-0.5 text-[10px] text-indigo-900/70">Recent reporting from TechCrunch Startups</p></div></div><span className="text-[10px] font-medium text-slate-500">{news.fetchedAt ? `${news.stale ? 'Last fetched' : 'Updated'} ${new Date(news.fetchedAt).toLocaleString()}` : 'Connecting to startup news'}</span></div>
+          {news.error && <p role="status" className="mt-2 text-[10px] font-medium text-amber-800">{news.error}</p>}
+          {news.entries.length ? <div className="mt-3 grid gap-2 sm:grid-cols-2">{news.entries.slice(0, compact ? 4 : 8).map((entry, index) => <a key={`${entry.url}-${index}`} href={entry.url} target="_blank" rel="noreferrer" className="flex min-w-0 flex-col gap-1 rounded-xl border border-indigo-100 bg-white/90 px-3 py-2.5 transition hover:border-indigo-300"><span className="text-[9px] font-bold uppercase tracking-wide text-indigo-700">{entry.source} · {Number.isFinite(Date.parse(entry.publishedAt)) ? new Date(entry.publishedAt).toLocaleDateString() : 'Recent'}</span><span className="text-[11px] font-semibold leading-snug text-slate-900">{entry.title}</span>{entry.summary && <span className="line-clamp-2 text-[10px] leading-relaxed text-slate-600">{entry.summary}</span>}</a>)}</div> : !news.error ? <p className="mt-3 text-[10px] text-slate-500">Loading current startup news…</p> : null}
+        </div>
         <div className="rounded-2xl border border-emerald-100 bg-gradient-to-br from-emerald-50 to-teal-50 p-4 md:p-5">
           <div className="flex flex-wrap items-start justify-between gap-3"><div className="flex items-center gap-2"><span className="rounded-xl bg-white p-2 text-emerald-700 shadow-sm"><Activity className="h-4 w-4" /></span><div><p className="text-xs font-bold text-emerald-950">Live SEC Form D notices</p><p className="mt-0.5 text-[10px] text-emerald-900/70">Recent issuer-filed exempt offering notices</p></div></div><a href="https://www.sec.gov/search-filings" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-[10px] font-bold text-emerald-800 shadow-sm hover:bg-emerald-100">Open EDGAR <ExternalLink className="h-3 w-3" /></a></div>
           <p className="mt-3 text-[10px] leading-relaxed text-slate-600">{live?.fetchedAt ? `${live.stale ? 'Last successful refresh' : 'Feed refreshed'} ${new Date(live.fetchedAt).toLocaleString()}. ` : 'Connecting to EDGAR. '}Form D is an issuer notice, not SEC approval or confirmation of deal terms, and it does not cover every venture round.</p>
           {live?.error && <p role="status" className="mt-2 text-[10px] font-medium text-amber-800">{live.error}{live.stale ? ' Showing the last cached feed.' : ''}</p>}
           {live?.entries?.length ? <div className="mt-3 grid gap-2 sm:grid-cols-2">{live.entries.slice(0, compact ? 3 : 6).map((entry, index) => <a key={`${entry.url}-${index}`} href={entry.url} target="_blank" rel="noreferrer" className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-emerald-100 bg-white/90 px-3 py-2.5 transition hover:border-emerald-300"><span className="truncate text-[10px] font-semibold text-slate-800">{entry.title}</span><span className="shrink-0 text-[9px] text-slate-500">{entry.filedAt && Number.isFinite(Date.parse(entry.filedAt)) ? new Date(entry.filedAt).toLocaleDateString() : 'EDGAR'} <ExternalLink className="inline h-3 w-3" /></span></a>)}</div> : !live?.error ? <p className="mt-3 text-[10px] text-slate-500">Loading current filings…</p> : null}
         </div>
-        <div className="flex items-center gap-2 px-1"><TrendingUp className="h-4 w-4 text-indigo-600"/><div><h4 className="text-sm font-bold text-slate-900">Signals to watch</h4><p className="text-[10px] text-slate-500">Research snapshots are dated by their publishers; the SEC filing feed refreshes daily while this dashboard is open.</p></div></div>
+        <div className="flex items-center gap-2 px-1"><TrendingUp className="h-4 w-4 text-indigo-600"/><div><h4 className="text-sm font-bold text-slate-900">Dated research snapshots</h4><p className="text-[10px] text-slate-500">Both live feeds check for updates every five minutes while this panel is open. Use Refresh now to fetch them immediately.</p></div></div>
         <div className={`grid grid-cols-1 gap-3 ${compact ? '' : 'md:grid-cols-2'}`}>
           {insights.map((item, index) => (
             <button key={item.title} type="button" onClick={() => setSelected(item)} className="group w-full rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-indigo-400 md:p-5">
