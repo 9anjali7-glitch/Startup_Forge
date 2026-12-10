@@ -76,10 +76,20 @@ async function verifyPassword(password, saved) {
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
+const SESSION_CLEANUP_INTERVAL_MS = 15 * 60 * 1000;
+let lastSessionCleanupAt = 0;
+function cleanExpiredSessionsInBackground() {
+  const now = Date.now();
+  if (now - lastSessionCleanupAt < SESSION_CLEANUP_INTERVAL_MS) return;
+  lastSessionCleanupAt = now;
+  pool.query('DELETE FROM auth_sessions WHERE expires_at <= NOW()')
+    .catch(error => console.error('Expired auth session cleanup failed:', error.message));
+}
+
 async function createSession(account) {
   const token = randomBytes(32).toString('base64url');
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-  await pool.query('DELETE FROM auth_sessions WHERE expires_at <= NOW()');
+  cleanExpiredSessionsInBackground();
   await pool.query(
     'INSERT INTO auth_sessions (id, account_id, token_hash, expires_at) VALUES ($1, $2, $3, $4)',
     [randomUUID(), account.id, tokenDigest(token), expiresAt]
@@ -225,13 +235,14 @@ router.post('/login', limitAuthAttempts, async (req, res) => {
     if (!account || !(await verifyPassword(password, account.password_hash))) {
       return res.status(401).json({ error: 'Email or password is incorrect.' });
     }
-    try {
-      await syncAccountProfile(account);
-    } catch (graphError) {
-      console.error('Sign-in graph profile sync deferred:', graphError.message);
-    }
     const { token, expiresAt } = await createSession(account);
-    return res.json({ success: true, token, expiresAt, user: publicAccount({ ...account, expiresAt }) });
+    res.json({ success: true, token, expiresAt, user: publicAccount({ ...account, expiresAt }) });
+    setImmediate(() => {
+      syncAccountProfile(account).catch(graphError => {
+        console.error('Sign-in graph profile sync deferred:', graphError.message);
+      });
+    });
+    return;
   } catch (error) {
     console.error('Sign-in failed:', error.message);
     return res.status(503).json({ error: 'Sign-in is temporarily unavailable. Please retry shortly.' });
