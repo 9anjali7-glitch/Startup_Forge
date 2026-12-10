@@ -132,11 +132,11 @@ export function MarketIntelligence({ compact = false }: { compact?: boolean }) {
     setGuideLoading(true);
     try {
       const ragUrl = import.meta.env.VITE_RAG_API_URL || 'http://localhost:8000';
-      const response = await apiFetch(`${ragUrl}/assistant/chat`, {
+      const response = await apiFetch(`${ragUrl}/market/explain`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message, userContext, history: guideMessages.slice(-8) }),
-        signal: AbortSignal.timeout(30000),
+        signal: AbortSignal.timeout(90000),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || data.error || `Assistant request failed (${response.status})`);
