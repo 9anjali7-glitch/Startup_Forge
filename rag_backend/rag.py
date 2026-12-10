@@ -848,6 +848,7 @@ def assist_with_chat(message: str, history: list, user_context: str = ""):
     )
 
 
+
 def explain_market_question(message: str, history: list, user_context: str = ""):
     """Explain investing headlines and market data in plain language."""
     system_prompt = (
@@ -867,11 +868,46 @@ def explain_market_question(message: str, history: list, user_context: str = "")
     context = user_context.strip()[:3000]
     messages.append({
         "role": "user",
-        "content": (f"Market context (may be incomplete):\\n{context}\\n\\n" if context else "") + message.strip()[:2000],
+        "content": (f"Market context (may be incomplete):\n{context}\n\n" if context else "") + message.strip()[:2000],
     })
-    answer = generate_model_reply(messages, temperature=0.25, allow_local_fallback=False, fast=True)
+    # Try both configured hosted models; the primary can be temporarily unavailable.
+    answer = generate_model_reply(messages, temperature=0.25, allow_local_fallback=False, fast=False)
     if answer:
         return answer.strip()
-    if not GEMINI_API_KEY and not OPENAI_API_KEY:
-        return "The market explainer is temporarily unavailable because its AI service is not configured. Please try again later."
-    return "The AI service did not respond this time. Please wait a moment and try again."
+
+    # Give a grounded, useful explanation even when a hosted model is unavailable.
+    summary_match = re.search(r"Source summary:\s*[“\"]([^”\"]+)", context, re.IGNORECASE)
+    headline_match = re.search(r"headline\s*[“\"]([^”\"]+)", context, re.IGNORECASE)
+    jargon = []
+    combined = (message + " " + context).lower()
+    glossary = [
+        (r"\bai agent\b", "AI agent: software that can carry out tasks for a user."),
+        (r"\brcs\b", "RCS: a newer texting standard that supports richer messages and business chats."),
+        (r"\bvaluation\b", "Valuation: the estimated value investors assign to a company."),
+        (r"\bdilution\b", "Dilution: each existing share becomes a smaller percentage of the company when new shares are issued."),
+        (r"\brunway\b", "Runway: how long a company can operate before it runs out of cash."),
+        (r"\bsafe\b", "SAFE: an agreement that can convert an investment into shares later, usually when the company raises another round."),
+        (r"\bseed\b", "Seed round: an early funding round used to build the product and prove demand."),
+        (r"\bseries [a-f]\b", "Series round: a later stage of company funding, labeled A, B, C, and so on."),
+        (r"\bcac\b", "CAC: customer acquisition cost, or what a company spends to gain a customer."),
+        (r"\brecurring revenue\b", "Recurring revenue: money a company expects to receive repeatedly from ongoing subscriptions or contracts."),
+    ]
+    for pattern, definition in glossary:
+        if re.search(pattern, combined, re.IGNORECASE):
+            jargon.append(definition)
+    if summary_match:
+        headline = headline_match.group(1).strip() if headline_match else "the selected market update"
+        excerpt = summary_match.group(1).strip()[:700]
+        reply = (
+            f"In simple terms: the supplied article summary says {excerpt}\n\n"
+            f"Why an investor may care: the headline is a signal about a company's funding, growth, or distribution, "
+            f"but it does not by itself prove lasting demand or future returns.\n\n"
+            f"What is confirmed here: only the details stated in the supplied summary for “{headline}”. "
+            "The full article may contain additional context."
+        )
+        if jargon:
+            reply += "\n\nJargon: " + " ".join(jargon)
+        return reply
+    if jargon:
+        return "In simple terms: " + " ".join(jargon) + " These are general definitions; check the specific deal documents for exact terms."
+    return "The market AI is temporarily unavailable, but I can explain a specific headline or term. Select an article or ask about valuation, dilution, or runway."
