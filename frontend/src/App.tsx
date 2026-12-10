@@ -915,43 +915,43 @@ function App() {
     const alias = `forge_secure_${id}`;
     const pass = `pass_${id}_for_startup_forge_2025`;
 
+    // Open the dashboard as soon as the API login succeeds. Gun auth remains
+    // available for messaging, but a slow or unavailable Gun service won't block sign-in.
+    finishLogin(id, role, name);
+
     user.auth(alias, pass, (ack: any) => {
       if (ack.err) {
-        // Try create
         user.create(alias, pass, (reg: any) => {
           if (reg.err) {
-            // Handle existing user overlap or error
             if (reg.err.includes("already exists")) {
-              // Retry auth just in case
-              user.auth(alias, pass, () => finishLogin(id, role, name, user));
+              user.auth(alias, pass, () => finishGunLogin(user));
             } else {
-              alert(reg.err);
+              console.warn("Gun authentication failed:", reg.err);
             }
           } else {
-            user.auth(alias, pass, () => finishLogin(id, role, name, user));
+            user.auth(alias, pass, () => finishGunLogin(user));
           }
         });
       } else {
-        finishLogin(id, role, name, user);
+        finishGunLogin(user);
       }
     });
 
-    function finishLogin(id: string, role: string, name: string, user: any) {
+    function finishGunLogin(user: any) {
       setGunUser(user);
+    }
+
+    function finishLogin(id: string, role: string, name: string) {
       setIsLoggedIn(true);
-      // Use the Real Name from DB
       setCurrentUser(prev => ({
         ...prev,
         id,
-        name: name,
+        name,
         headline: `${role === 'investor' ? 'Investor' : 'Founder'} at ${organization || 'Startup Forge'}`,
         company: organization,
         role,
         isDemo: false
       }));
-
-      // Load Inbox logic here potentially
-      // loadInbox(id, role);
     }
   };
 
