@@ -912,7 +912,7 @@ def explain_market_question(message: str, history: list, user_context: str = "")
         "role": "user",
         "content": (f"Market context (may be incomplete):\n{context}\n\n" if context else "") + message.strip()[:2000],
     })
-    # Try both configured hosted models; the primary can be temporarily unavailable.
+    # Use the primary hosted model first to keep plain-language explanations responsive.
     answer = generate_model_reply(messages, temperature=0.2, allow_local_fallback=False, fast=True)
     if answer:
         return answer.strip()
