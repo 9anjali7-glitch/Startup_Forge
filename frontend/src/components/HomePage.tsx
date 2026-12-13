@@ -215,7 +215,7 @@ export function HomePage({ currentUser, onNavigate, onSearch, onQueryChange, rag
           history: [...chatMessages, { role: 'user', content: userMsg }].slice(-8),
           userContext: `Account role: ${currentUser.role}. Give practical guidance for this founder or investor in the StartupForge app.`
         }),
-        signal: AbortSignal.timeout(90000),
+        signal: AbortSignal.timeout(20000),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.detail || data.error || `Assistant request failed (${res.status})`);
