@@ -5,10 +5,10 @@ import { User } from '../../App';
 import { apiFetch } from '../../apiFetch';
 
 const suggestedQuestions = [
-    'I’m new here. How do I navigate StartupForge?',
-    'How do I find investors for my startup?',
-    'What is the difference between a direct and indirect conflict?',
-    'Explain SAFE, dilution, and runway in simple terms.'
+    'How can I validate that customers will pay for my idea?',
+    'How do I estimate runway from my burn rate?',
+    'Explain valuation and founder dilution in simple terms.',
+    'What should I check before investing in a startup?'
 ];
 
 interface ChatPanelProps {
@@ -55,7 +55,7 @@ export const ChatPanel = ({
         checking: 'CHECKING',
         ollama: 'LOCAL AI ONLINE',
         mistral: 'AI ONLINE',
-        profile_search: 'GUIDE + SEARCH',
+        profile_search: 'BUSINESS GUIDE',
         gemini: 'GEMINI FREE',
         offline: 'SERVICE OFFLINE'
     }[aiProvider];
@@ -67,7 +67,7 @@ export const ChatPanel = ({
                     <Sparkles className="w-4 h-4 fill-slate-800 text-slate-800" />
                 </div>
                 <h3 className="font-bold text-slate-900 text-lg">
-                    <b>AI Assistant</b> |
+                    <b>Business &amp; Investment AI</b> |
                     <span className={`text-[10px] font-medium ml-2 px-2 py-0.5 rounded-full ${aiProvider === 'gemini' || aiProvider === 'ollama' || aiProvider === 'mistral' ? 'text-emerald-700 bg-emerald-50' : aiProvider === 'offline' ? 'text-red-700 bg-red-50' : 'text-amber-700 bg-amber-50'}`}><b>{providerLabel}</b></span>
                 </h3>
             </div>
@@ -78,8 +78,8 @@ export const ChatPanel = ({
                         <div className="w-16 h-16 bg-white border border-dashed border-slate-200 rounded-2xl flex items-center justify-center mb-4 shadow-sm">
                             <Sparkles className="w-8 h-8 text-indigo-400" />
                         </div>
-                        <p className="text-sm font-semibold text-slate-600">{aiProvider === 'gemini' || aiProvider === 'ollama' || aiProvider === 'mistral' ? 'AI assistant ready' : aiProvider === 'offline' ? 'Assistant service is offline' : 'Profile search is available'}</p>
-                        <p className="text-xs mt-1 text-slate-400 max-w-[260px]">Ask how to use StartupForge, explore founder and investor profiles, understand conflict checks, or get plain-language explanations of fundraising terms. General education only; verify deal-specific questions with a qualified adviser.</p>
+                        <p className="text-sm font-semibold text-slate-600">{aiProvider === 'gemini' || aiProvider === 'ollama' || aiProvider === 'mistral' ? 'AI assistant ready' : aiProvider === 'offline' ? 'Assistant service is offline' : 'Business AI is being configured'}</p>
+                        <p className="text-xs mt-1 text-slate-400 max-w-[260px]">Ask about startup strategy, fundraising, business decisions, or investing concepts. I’ll explain the trade-offs in plain language and help you think through practical next steps.</p>
                         <div className="flex flex-wrap justify-center gap-2 mt-4 max-w-[420px]">
                             {suggestedQuestions.map((prompt) => (
                                 <button key={prompt} type="button" onClick={() => handleChatSubmit(prompt)} disabled={isChatLoading}

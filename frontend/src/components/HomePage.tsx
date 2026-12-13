@@ -207,10 +207,15 @@ export function HomePage({ currentUser, onNavigate, onSearch, onQueryChange, rag
 
     try {
       const ragUrl = import.meta.env.VITE_RAG_API_URL || 'http://localhost:8000';
-      const res = await apiFetch(`${ragUrl}/chat`, {
+      const res = await apiFetch(`${ragUrl}/business/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: userMsg, history: chatMessages.slice(-8) })
+        body: JSON.stringify({
+          message: userMsg,
+          history: [...chatMessages, { role: 'user', content: userMsg }].slice(-8),
+          userContext: `Account role: ${currentUser.role}. Give practical guidance for this founder or investor in the StartupForge app.`
+        }),
+        signal: AbortSignal.timeout(90000),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.detail || data.error || `Assistant request failed (${res.status})`);
@@ -218,7 +223,7 @@ export function HomePage({ currentUser, onNavigate, onSearch, onQueryChange, rag
     } catch (err) {
       console.error("Chat Error:", err);
       const message = err instanceof Error ? err.message : "Could not connect to the AI assistant.";
-      setChatMessages(prev => [...prev, { role: 'assistant', content: `${message} Check that the RAG service is running.` }]);
+      setChatMessages(prev => [...prev, { role: 'assistant', content: `${message} Please try again in a moment.` }]);
     } finally {
       setIsChatLoading(false);
     }

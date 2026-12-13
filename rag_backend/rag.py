@@ -849,6 +849,48 @@ def assist_with_chat(message: str, history: list, user_context: str = ""):
 
 
 
+
+def assist_with_business_chat(message: str, history: list, user_context: str = ""):
+    """Provide conversational, practical guidance on startups, business, and investing."""
+    system_prompt = (
+        "You are StartupForge's business and investing assistant. Talk naturally and helpfully, like a strong general-purpose AI assistant "
+        "focused on startups, business decisions, and investing concepts. Answer the user's actual question first. Explain jargon in plain "
+        "language, use short sections or numbered steps only when they make the answer easier to follow, and work through examples when useful. "
+        "Help founders with customer discovery, validation, product strategy, pricing, go-to-market, competition, hiring, unit economics, runway, "
+        "fundraising, valuation, dilution, and term sheets. Help investors understand deal evaluation, portfolio thinking, risk, ownership, and "
+        "due diligence. Tailor advice to the user's role when the context provides it. If important information is missing, make reasonable "
+        "assumptions explicit and ask at most one useful follow-up question; do not stall when you can give a useful first answer. Do not invent "
+        "company facts, market statistics, current events, performance, or legal terms. State when an answer depends on current data and point the "
+        "user to StartupForge Market Intelligence or primary sources to verify it. For personal financial, legal, or tax decisions, provide general "
+        "education and suggest qualified advice. Never give personalized buy/sell instructions or promise investment returns. Keep the tone warm, "
+        "direct, and specific; avoid generic disclaimers and filler."
+    )
+    messages = [{"role": "system", "content": system_prompt}]
+    for item in (history or [])[-8:]:
+        role = item.get("role") if isinstance(item, dict) else None
+        content = item.get("content") if isinstance(item, dict) else None
+        if role in ("user", "assistant") and isinstance(content, str) and content.strip():
+            messages.append({"role": role, "content": content.strip()[:2000]})
+    context = user_context.strip()[:2000]
+    messages.append({
+        "role": "user",
+        "content": (f"StartupForge context: {context}\n" if context else "") + message.strip()[:2000],
+    })
+    answer = generate_model_reply(messages, temperature=0.55, allow_local_fallback=False, fast=False)
+    if answer:
+        return answer
+    if not GEMINI_API_KEY and not OPENAI_API_KEY and not MISTRAL_CLIENT:
+        return (
+            "The business and investing AI model isn’t connected yet. Add a Gemini, OpenAI, or enabled Mistral API key to the RAG service "
+            "environment, then try again. You can still browse the Market Intelligence panel for current headlines and filings."
+        )
+    return (
+        "I couldn’t get a response from the AI service just now. Please try again in a moment. "
+        "For current market updates, check the Market Intelligence panel."
+    )
+
+
+
 def explain_market_question(message: str, history: list, user_context: str = ""):
     """Explain investing headlines and market data in plain language."""
     system_prompt = (
