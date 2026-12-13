@@ -78,7 +78,7 @@ export const ChatPanel = ({
                         <div className="w-16 h-16 bg-white border border-dashed border-slate-200 rounded-2xl flex items-center justify-center mb-4 shadow-sm">
                             <Sparkles className="w-8 h-8 text-indigo-400" />
                         </div>
-                        <p className="text-sm font-semibold text-slate-600">{aiProvider === 'gemini' || aiProvider === 'ollama' || aiProvider === 'mistral' ? 'AI assistant ready' : aiProvider === 'offline' ? 'Assistant service is offline' : 'Profile search is available'}</p>
+                        <p className="text-sm font-semibold text-slate-600">{aiProvider === 'gemini' || aiProvider === 'ollama' || aiProvider === 'mistral' ? 'AI assistant ready' : aiProvider === 'offline' ? 'Assistant service is offline' : 'Business AI is being configured'}</p>
                         <p className="text-xs mt-1 text-slate-400 max-w-[260px]">Ask about startup strategy, fundraising, business decisions, or investing concepts. I’ll explain the trade-offs in plain language and help you think through practical next steps.</p>
                         <div className="flex flex-wrap justify-center gap-2 mt-4 max-w-[420px]">
                             {suggestedQuestions.map((prompt) => (
