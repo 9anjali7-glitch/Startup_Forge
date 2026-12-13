@@ -107,6 +107,7 @@ app.post('/seed-full', requireAdmin, (req, res) => {
 });
 
 app.use('/api/auth', authRoutes);
+app.use('/api/assistant-chats', requireAuthenticatedSessions, require('./assistantChats.routes'));
 app.use('/api/demo-connections', require('./demoConnections.routes'));
 app.use('/api/demo-investments', require('./demoInvestments.routes'));
 

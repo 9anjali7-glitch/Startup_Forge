@@ -5,7 +5,7 @@ import foundersData from '../data/founders.json';
 import { SearchResultsDropdown } from './SearchResultsDropdown';
 import { Bell, MessageSquare, BrainCircuit, Sparkles, Home, X, ArrowUpRight, Users } from 'lucide-react';
 import { Drawer } from 'vaul';
-import { apiFetch } from '../apiFetch';
+import { apiFetch, getAuthToken } from '../apiFetch';
 import { useUnreadBadges } from '../useUnreadBadges';
 
 // Import newly extracted components
@@ -191,39 +191,207 @@ export function HomePage({ currentUser, onNavigate, onSearch, onQueryChange, rag
     };
   }, [currentUser.id, currentUser.role, currentUser.isDemo, founderRetry]);
 
-  // Chat State
+  // Business & investing assistant state and per-account saved conversations.
+  type AssistantMessage = { role: 'user' | 'assistant'; content: string };
+  type AssistantConversation = { id: string; title: string; updatedAt: string; preview?: string };
   const [chatInput, setChatInput] = useState('');
-  const [chatMessages, setChatMessages] = useState<{ role: 'user' | 'assistant', content: string }[]>([]);
+  const [chatMessages, setChatMessages] = useState<AssistantMessage[]>([]);
+  const [chatConversations, setChatConversations] = useState<AssistantConversation[]>([]);
+  const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [isChatLoading, setIsChatLoading] = useState(false);
+  const [isHistoryLoading, setIsHistoryLoading] = useState(false);
+  const [chatHistoryError, setChatHistoryError] = useState('');
+
+  const localChatStorageKey = `startupforge:assistant-history:${currentUser.role || 'member'}:${currentUser.id}`;
+  const useLocalChatHistory = currentUser.isDemo === true || !getAuthToken();
+
+  useEffect(() => {
+    let active = true;
+    setChatMessages([]);
+    setChatConversations([]);
+    setActiveChatId(null);
+    setChatHistoryError('');
+    if (!currentUser.id) return;
+
+    const loadHistory = async () => {
+      setIsHistoryLoading(true);
+      try {
+        if (useLocalChatHistory) {
+          const saved = JSON.parse(window.localStorage.getItem(localChatStorageKey) || '[]');
+          const conversations = Array.isArray(saved) ? saved : [];
+          conversations.sort((a, b) => Date.parse(b.updatedAt || '') - Date.parse(a.updatedAt || ''));
+          if (!active) return;
+          setChatConversations(conversations.map(({ messages, ...item }: any) => item));
+          const recent = conversations[0];
+          if (recent) {
+            setActiveChatId(recent.id);
+            setChatMessages(Array.isArray(recent.messages) ? recent.messages : []);
+          }
+          return;
+        }
+        const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+        const response = await apiFetch(`${apiUrl}/api/assistant-chats`, { signal: AbortSignal.timeout(12000) });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'Saved chats are unavailable.');
+        const conversations = Array.isArray(data.conversations) ? data.conversations : [];
+        if (!active) return;
+        setChatConversations(conversations);
+        const recent = conversations[0];
+        if (recent) {
+          const detailResponse = await apiFetch(`${apiUrl}/api/assistant-chats/${encodeURIComponent(recent.id)}`, { signal: AbortSignal.timeout(12000) });
+          const detail = await detailResponse.json().catch(() => ({}));
+          if (!detailResponse.ok) throw new Error(detail.error || 'The latest saved chat could not be opened.');
+          if (active) {
+            setActiveChatId(recent.id);
+            setChatMessages(Array.isArray(detail.messages) ? detail.messages : []);
+          }
+        }
+      } catch (error) {
+        if (active) setChatHistoryError(error instanceof Error ? error.message : 'Saved chats are unavailable.');
+      } finally {
+        if (active) setIsHistoryLoading(false);
+      }
+    };
+    void loadHistory();
+    return () => { active = false; };
+  }, [currentUser.id, currentUser.role, currentUser.isDemo]);
+
+  const handleNewChat = () => {
+    setActiveChatId(null);
+    setChatMessages([]);
+    setChatInput('');
+    setChatHistoryError('');
+  };
+
+  const handleSelectChat = async (conversationId: string) => {
+    if (!conversationId) return handleNewChat();
+    if (conversationId === activeChatId || isChatLoading) return;
+    setActiveChatId(conversationId);
+    setChatMessages([]);
+    setChatHistoryError('');
+    setIsHistoryLoading(true);
+    try {
+      if (useLocalChatHistory) {
+        const saved = JSON.parse(window.localStorage.getItem(localChatStorageKey) || '[]');
+        const conversation = saved.find((item: any) => item.id === conversationId);
+        if (!conversation) throw new Error('Saved chat not found.');
+        setChatMessages(Array.isArray(conversation.messages) ? conversation.messages : []);
+        return;
+      }
+      const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+      const response = await apiFetch(`${apiUrl}/api/assistant-chats/${encodeURIComponent(conversationId)}`, { signal: AbortSignal.timeout(12000) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'That saved chat could not be opened.');
+      setChatMessages(Array.isArray(data.messages) ? data.messages : []);
+    } catch (error) {
+      setChatHistoryError(error instanceof Error ? error.message : 'That saved chat could not be opened.');
+    } finally {
+      setIsHistoryLoading(false);
+    }
+  };
+
+  const createChatForFirstTurn = async (firstMessage: string): Promise<string | null> => {
+    const title = firstMessage.trim().replace(/\s+/g, ' ').slice(0, 120) || 'New chat';
+    if (useLocalChatHistory) {
+      const id = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `chat-${Date.now()}`;
+      const conversation = { id, title, updatedAt: new Date().toISOString(), preview: firstMessage };
+      setActiveChatId(id);
+      setChatConversations(previous => [conversation, ...previous.filter(item => item.id !== id)]);
+      return id;
+    }
+    const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+    const response = await apiFetch(`${apiUrl}/api/assistant-chats`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title }),
+      signal: AbortSignal.timeout(12000),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.conversation?.id) throw new Error(data.error || 'A new chat could not be saved.');
+    const conversation = data.conversation as AssistantConversation;
+    setActiveChatId(conversation.id);
+    setChatConversations(previous => [conversation, ...previous.filter(item => item.id !== conversation.id)]);
+    return conversation.id;
+  };
+
+  const saveAssistantTurn = async (conversationId: string, userMessage: string, assistantMessage: string, allMessages: AssistantMessage[]) => {
+    if (useLocalChatHistory) {
+      const existing = JSON.parse(window.localStorage.getItem(localChatStorageKey) || '[]');
+      const previous = Array.isArray(existing) ? existing : [];
+      const priorConversation = previous.find((item: any) => item.id === conversationId);
+      const title = priorConversation?.title && priorConversation.title !== 'New chat'
+        ? priorConversation.title
+        : userMessage.trim().replace(/\s+/g, ' ').slice(0, 120);
+      const saved = { id: conversationId, title, updatedAt: new Date().toISOString(), preview: assistantMessage, messages: allMessages };
+      const next = [saved, ...previous.filter((item: any) => item.id !== conversationId)].slice(0, 50);
+      window.localStorage.setItem(localChatStorageKey, JSON.stringify(next));
+      setChatConversations(next.map(({ messages, ...item }: any) => item));
+      return;
+    }
+    const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+    const response = await apiFetch(`${apiUrl}/api/assistant-chats/${encodeURIComponent(conversationId)}/turn`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userMessage, assistantMessage }),
+      signal: AbortSignal.timeout(12000),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || 'This reply could not be saved.');
+    const saved = data.conversation as AssistantConversation;
+    setChatConversations(previous => [saved, ...previous.filter(item => item.id !== saved.id)]);
+  };
 
   const handleChatSubmit = async (e?: React.FormEvent | string) => {
     if (typeof e !== 'string') e?.preventDefault();
     const userMsg = typeof e === 'string' ? e : chatInput;
     if (!userMsg.trim() || isChatLoading) return;
-
-    setChatMessages(prev => [...prev, { role: 'user', content: userMsg }]);
+    const cleanUserMessage = userMsg.trim();
+    const priorMessages = chatMessages;
+    const nextMessages = [...priorMessages, { role: 'user' as const, content: cleanUserMessage }];
+    setChatMessages(nextMessages);
     setChatInput('');
     setIsChatLoading(true);
+    setChatHistoryError('');
 
+    const conversationIdPromise = activeChatId
+      ? Promise.resolve(activeChatId)
+      : createChatForFirstTurn(cleanUserMessage).catch(error => {
+          setChatHistoryError(error instanceof Error ? error.message : 'This chat could not be saved.');
+          return null;
+        });
+
+    let assistantReply = '';
     try {
       const ragUrl = import.meta.env.VITE_RAG_API_URL || 'http://localhost:8000';
       const res = await apiFetch(`${ragUrl}/business/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          message: userMsg,
-          history: [...chatMessages, { role: 'user', content: userMsg }].slice(-8),
+          message: cleanUserMessage,
+          history: nextMessages.slice(-8),
           userContext: `Account role: ${currentUser.role}. Give practical guidance for this founder or investor in the StartupForge app.`
         }),
         signal: AbortSignal.timeout(20000),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.detail || data.error || `Assistant request failed (${res.status})`);
-      setChatMessages(prev => [...prev, { role: 'assistant', content: data.response || "I couldn't generate a reply. Please try again." }]);
+      assistantReply = typeof data.response === 'string' && data.response.trim()
+        ? data.response.trim()
+        : "I couldn't generate a reply. Please try again.";
     } catch (err) {
-      console.error("Chat Error:", err);
-      const message = err instanceof Error ? err.message : "Could not connect to the AI assistant.";
-      setChatMessages(prev => [...prev, { role: 'assistant', content: `${message} Please try again in a moment.` }]);
+      console.error('Business AI Error:', err);
+      assistantReply = err instanceof Error
+        ? `The assistant could not respond just now (${err.message}). Please try again in a moment.`
+        : 'The assistant could not respond just now. Please try again in a moment.';
+    }
+
+    const completeMessages = [...nextMessages, { role: 'assistant' as const, content: assistantReply }];
+    setChatMessages(completeMessages);
+    try {
+      const conversationId = await conversationIdPromise;
+      if (conversationId) await saveAssistantTurn(conversationId, cleanUserMessage, assistantReply, completeMessages);
+    } catch (error) {
+      setChatHistoryError(error instanceof Error ? error.message : 'This chat could not be saved.');
     } finally {
       setIsChatLoading(false);
     }
@@ -367,6 +535,12 @@ export function HomePage({ currentUser, onNavigate, onSearch, onQueryChange, rag
               chatMessages={chatMessages}
               isChatLoading={isChatLoading}
               handleChatSubmit={handleChatSubmit}
+              conversations={chatConversations}
+              activeConversationId={activeChatId}
+              historyLoading={isHistoryLoading}
+              historyError={chatHistoryError}
+              onSelectConversation={handleSelectChat}
+              onNewConversation={handleNewChat}
             />
           </div>
 

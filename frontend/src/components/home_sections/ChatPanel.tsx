@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Sparkles, Send } from 'lucide-react';
+import { Sparkles, Send, Plus } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { User } from '../../App';
 import { apiFetch } from '../../apiFetch';
@@ -11,6 +11,13 @@ const suggestedQuestions = [
     'What should I check before investing in a startup?'
 ];
 
+type AssistantConversationSummary = {
+    id: string;
+    title: string;
+    updatedAt: string;
+    preview?: string;
+};
+
 interface ChatPanelProps {
     currentUser: User;
     chatInput: string;
@@ -18,6 +25,12 @@ interface ChatPanelProps {
     chatMessages: { role: 'user' | 'assistant', content: string }[];
     isChatLoading: boolean;
     handleChatSubmit: (e?: React.FormEvent | string) => void;
+    conversations: AssistantConversationSummary[];
+    activeConversationId: string | null;
+    historyLoading: boolean;
+    historyError: string;
+    onSelectConversation: (conversationId: string) => void;
+    onNewConversation: () => void;
 }
 
 export const ChatPanel = ({
@@ -26,7 +39,13 @@ export const ChatPanel = ({
     setChatInput,
     chatMessages,
     isChatLoading,
-    handleChatSubmit
+    handleChatSubmit,
+    conversations,
+    activeConversationId,
+    historyLoading,
+    historyError,
+    onSelectConversation,
+    onNewConversation
 }: ChatPanelProps) => {
     const [aiProvider, setAiProvider] = useState<'checking' | 'gemini' | 'ollama' | 'mistral' | 'profile_search' | 'offline'>('checking');
 
@@ -71,6 +90,37 @@ export const ChatPanel = ({
                     <span className={`text-[10px] font-medium ml-2 px-2 py-0.5 rounded-full ${aiProvider === 'gemini' || aiProvider === 'ollama' || aiProvider === 'mistral' ? 'text-emerald-700 bg-emerald-50' : aiProvider === 'offline' ? 'text-red-700 bg-red-50' : 'text-amber-700 bg-amber-50'}`}><b>{providerLabel}</b></span>
                 </h3>
             </div>
+            <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-2">
+                <select
+                    aria-label="Open a previous AI chat"
+                    value={activeConversationId || ''}
+                    onChange={(event) => onSelectConversation(event.target.value)}
+                    disabled={historyLoading || isChatLoading}
+                    className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 disabled:opacity-60"
+                >
+                    <option value="">{historyLoading ? 'Loading chat history…' : 'New chat'}</option>
+                    {conversations.map((conversation) => (
+                        <option key={conversation.id} value={conversation.id}>
+                            {conversation.title || 'Untitled chat'}
+                        </option>
+                    ))}
+                </select>
+                <button
+                    type="button"
+                    onClick={onNewConversation}
+                    disabled={isChatLoading}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                    aria-label="Start a new AI chat"
+                >
+                    <Plus className="h-3.5 w-3.5" />
+                    New chat
+                </button>
+            </div>
+            {historyError && (
+                <p role="status" className="border-b border-amber-100 bg-amber-50 px-3 py-1.5 text-xs text-amber-800">
+                    Chat history: {historyError}
+                </p>
+            )}
 
             <div className="flex-1 bg-gray-50/30 p-4 overflow-y-auto custom-scrollbar flex flex-col gap-4">
                 {chatMessages.length === 0 ? (
