@@ -874,7 +874,7 @@ def assist_with_business_chat(message: str, history: list, user_context: str = "
     context = user_context.strip()[:2000]
     messages.append({
         "role": "user",
-        "content": (f"StartupForge context: {context}\\n" if context else "") + message.strip()[:2000],
+        "content": (f"StartupForge context: {context}\n" if context else "") + message.strip()[:2000],
     })
     answer = generate_model_reply(messages, temperature=0.55, allow_local_fallback=False, fast=False)
     if answer:
