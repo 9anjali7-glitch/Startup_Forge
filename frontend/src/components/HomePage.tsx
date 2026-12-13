@@ -269,6 +269,7 @@ export function HomePage({ currentUser, onNavigate, onSearch, onQueryChange, rag
     setActiveChatId(conversationId);
     setChatMessages([]);
     setChatHistoryError('');
+    setIsHistoryLoading(true);
     try {
       if (useLocalChatHistory) {
         const saved = JSON.parse(window.localStorage.getItem(localChatStorageKey) || '[]');
@@ -284,6 +285,8 @@ export function HomePage({ currentUser, onNavigate, onSearch, onQueryChange, rag
       setChatMessages(Array.isArray(data.messages) ? data.messages : []);
     } catch (error) {
       setChatHistoryError(error instanceof Error ? error.message : 'That saved chat could not be opened.');
+    } finally {
+      setIsHistoryLoading(false);
     }
   };
 
