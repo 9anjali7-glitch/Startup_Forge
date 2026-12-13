@@ -39,7 +39,7 @@ const EntitySelectionPanel = ({
         </div>
         <div>
           <h3 className="text-xl font-extrabold text-slate-900">Entity selection</h3>
-          <p className="text-xs text-slate-500">Enter names from the relationship graph or choose a sourced screening example.</p>
+          <p className="text-xs text-slate-500">Enter names from the relationship graph or choose a sample screening scenario.</p>
         </div>
       </div>
 
@@ -112,6 +112,24 @@ const EntitySelectionPanel = ({
           </div>
           <p className="mt-2 text-[10px] leading-relaxed text-emerald-900">Each link in the path has a dated source. The graph is a screening signal; it does not by itself determine whether a legal or investment conflict exists. Check the source dates and current status.</p>
         </div>
+          <div className="mt-4 rounded-xl border border-indigo-100 bg-indigo-50/60 p-3">
+            <p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-indigo-900">Synthetic sample scenarios</p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <button type="button" disabled={isLoading} onClick={() => { setInvestor('Aster Vale Ventures'); setTargetCompany('Pineforge Payments'); onRunCheck('Aster Vale Ventures', 'Pineforge Payments'); }} className="rounded-lg border border-indigo-200 bg-white px-3 py-2 text-left text-xs font-semibold text-slate-700 transition hover:border-indigo-400 hover:bg-indigo-50 disabled:cursor-wait disabled:opacity-50">
+                Direct · Aster Vale Ventures <span className="mt-1 block text-[10px] font-normal text-slate-500">Aster Vale → Cobalt Ledger Systems → Pineforge Payments</span>
+              </button>
+              <button type="button" disabled={isLoading} onClick={() => { setInvestor('Morrow Bay Capital'); setTargetCompany('Silverline Pay'); onRunCheck('Morrow Bay Capital', 'Silverline Pay'); }} className="rounded-lg border border-indigo-200 bg-white px-3 py-2 text-left text-xs font-semibold text-slate-700 transition hover:border-indigo-400 hover:bg-indigo-50 disabled:cursor-wait disabled:opacity-50">
+                Indirect · Morrow Bay Capital <span className="mt-1 block text-[10px] font-normal text-slate-500">Morrow Bay → Copperleaf Holdings → Fieldstone Billing → Silverline Pay</span>
+              </button>
+              <button type="button" disabled={isLoading} onClick={() => { setInvestor('Juniper Strand Partners'); setTargetCompany('Northwind Automation'); onRunCheck('Juniper Strand Partners', 'Northwind Automation'); }} className="rounded-lg border border-indigo-200 bg-white px-3 py-2 text-left text-xs font-semibold text-slate-700 transition hover:border-indigo-400 hover:bg-indigo-50 disabled:cursor-wait disabled:opacity-50">
+                Direct · Juniper Strand Partners <span className="mt-1 block text-[10px] font-normal text-slate-500">Juniper Strand → Brightwell Robotics → Northwind Automation</span>
+              </button>
+              <button type="button" disabled={isLoading} onClick={() => { setInvestor('Cinder Peak Capital'); setTargetCompany('Hearthside Clinics'); onRunCheck('Cinder Peak Capital', 'Hearthside Clinics'); }} className="rounded-lg border border-indigo-200 bg-white px-3 py-2 text-left text-xs font-semibold text-slate-700 transition hover:border-indigo-400 hover:bg-indigo-50 disabled:cursor-wait disabled:opacity-50">
+                Indirect · Cinder Peak Capital <span className="mt-1 block text-[10px] font-normal text-slate-500">Cinder Peak → Ridgeway Health Holdings → Clearwater Care Network → Hearthside Clinics</span>
+              </button>
+            </div>
+            <p className="mt-2 text-[10px] leading-relaxed text-indigo-900">These names and relationships are fictional, generated only for testing the screening flow.</p>
+          </div>
       </div>
     </div>
   );
