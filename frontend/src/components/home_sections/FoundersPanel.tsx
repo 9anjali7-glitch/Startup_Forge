@@ -23,9 +23,9 @@ export const FoundersPanel = ({ topFounders, onNavigate, loading = false, error,
             </div>
             <p className="px-5 pt-2 text-[10px] text-slate-500">Explore founders and the companies they are building.</p>
             <div className="p-4 bg-gray-50/20 grid grid-cols-1 sm:grid-cols-2 gap-3 content-start">
-                {loading && <div role="status" className="col-span-full rounded-xl border border-slate-100 bg-white p-5 text-sm text-slate-500">Loading founder profiles…</div>}
+                {loading && <div role="status" className="col-span-full rounded-xl border border-slate-100 bg-white p-5 text-sm text-slate-500">Loading {isInvestorList ? 'investor' : 'founder'} profiles…</div>}
                 {!loading && error && <div role="alert" className="col-span-full rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900"><p>{error}</p><button type="button" onClick={onRetry} className="mt-2 font-bold underline">Try again</button></div>}
-                {!loading && !error && topFounders.length === 0 && <div className="col-span-full rounded-xl border border-dashed border-slate-200 bg-white p-5 text-sm text-slate-500">No founder profiles with valuation data are available yet. Use “View all founders” to browse the network.</div>}
+                {!loading && !error && topFounders.length === 0 && <div className="col-span-full rounded-xl border border-dashed border-slate-200 bg-white p-5 text-sm text-slate-500">No {isInvestorList ? 'investor' : 'founder'} profiles are available here yet. Use the directory button to browse the network.</div>}
                 {!loading && !error && topFounders.map((founder, i) => (
                     <button type="button" key={founder.id || i} onClick={() => onNavigate('profile', String(founder.id))} aria-label={`View ${founder.name || founder.company} profile`} className="w-full text-left flex flex-col sm:flex-row gap-4 p-4 bg-white hover:bg-slate-50 rounded-2xl border border-gray-100 hover:border-slate-200 shadow-sm hover:shadow-soft transition-all cursor-pointer group">
                         {/* Avatar & Basic Info */}
