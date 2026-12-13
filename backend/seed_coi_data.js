@@ -1,5 +1,6 @@
 require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') });
 const neo4j = require('neo4j-driver');
+const { ensureCoiSyntheticSamples } = require('./coiDemoFixtures');
 
 // Safe, repeatable demo fixture seeder. It only merges these named fixture nodes;
 // it never deletes or resets the user's Neo4j database.
@@ -13,6 +14,7 @@ const driver = neo4j.driver(
 async function seedDemoConflicts() {
     const session = driver.session();
     try {
+        await ensureCoiSyntheticSamples(session);
         await session.run(`
             MERGE (investor:Investor {id: 'demo-investor-jordan-lee'})
             SET investor.name = 'Jordan Lee (Demo Investor)',
@@ -139,7 +141,7 @@ async function seedDemoConflicts() {
                 bhAppleIndirect.source_as_of = '2026-06-30',
                 bhAppleIndirect.notes = 'Berkshire 2026 Q2 Form 13F-HR reports 227,917,808 Apple shares with a filed value of USD 65,950,296,923 as of 2026-06-30; a dated snapshot only.'
         `);
-        console.log('Conflict examples are ready: two synthetic graph fixtures and two public-source screening examples.');
+        console.log('Conflict examples are ready: two legacy synthetic graph fixtures, four synthetic sample paths, and two public-source screening examples.');
         console.log('  Direct: Jordan Lee (Demo Investor) -> Harbor Health Analytics -> Northstar Care Systems');
         console.log('  Indirect: Jordan Lee (Demo Investor) -> Summit Digital Holdings -> Summit Care Networks -> Cedarline Health');
         console.log('  Public-source direct screening example: Berkshire Hathaway -> Apple -> Samsung Electronics');
