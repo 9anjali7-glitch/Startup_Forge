@@ -15,7 +15,7 @@ import { CreatePostModal } from './components/CreatePostModal';
 import ConflictReportPage from './components/ConflictReportPage';
 import { LandingPage } from './components/LandingPage';
 import { Toaster } from './components/ui/sonner';
-import { LogOut } from 'lucide-react';
+import { ArrowLeft, LogOut } from 'lucide-react';
 import { apiFetch, setAuthToken } from './apiFetch';
 import { useAccountConnections } from './useAccountConnections';
 
@@ -431,24 +431,32 @@ function App() {
   };
 
   const goBack = () => {
-    if (historyIndex > 0) {
-      const newIndex = historyIndex - 1;
-      setHistoryIndex(newIndex);
-      const target = history[newIndex];
-      if (target === 'home') {
+    if (historyIndex <= 0) {
+      if (currentPage !== 'home') {
         setCurrentPage('home');
-      } else if (target === 'messages') {
-        setCurrentPage('messages');
-      } else if (target === 'network') {
-        setCurrentPage('network');
-      } else if (target === 'notifications') {
-        setCurrentPage('notifications');
-      } else if (target === 'jobs') {
-        setCurrentPage('jobs');
-      } else if (target.startsWith('profile-')) {
-        setCurrentPage('profile');
-        setViewingUserId(target.replace('profile-', ''));
+        setViewingUserId('current-user');
       }
+      return;
+    }
+
+    const newIndex = historyIndex - 1;
+    setHistoryIndex(newIndex);
+    const target = history[newIndex];
+    if (target === 'home') {
+      setCurrentPage('home');
+    } else if (target === 'messages') {
+      setCurrentPage('messages');
+    } else if (target === 'network') {
+      setCurrentPage('network');
+    } else if (target === 'notifications') {
+      setCurrentPage('notifications');
+    } else if (target === 'jobs') {
+      setCurrentPage('jobs');
+    } else if (target === 'conflict-report') {
+      setCurrentPage('conflict-report');
+    } else if (target.startsWith('profile-')) {
+      setCurrentPage('profile');
+      setViewingUserId(target.replace('profile-', ''));
     }
   };
 
@@ -1031,6 +1039,18 @@ function App() {
   return (
     <div className="min-h-screen bg-gray-50">
       <Toaster />
+      {currentPage !== 'home' && (
+        <button
+          type="button"
+          onClick={goBack}
+          aria-label="Go back to the previous page"
+          title="Go back to the previous page"
+          className="fixed left-4 top-20 md:left-6 z-[95] inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white/95 px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-lg backdrop-blur transition-colors hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-300"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Back
+        </button>
+      )}
       <button
         type="button"
         onClick={handleAppLogout}
