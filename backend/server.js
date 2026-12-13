@@ -198,7 +198,7 @@ app.post('/api/login', async (req, res) => {
     let result;
     if (role === 'investor') {
       // Seed the synthetic example only on its first explicit demo login.
-      if (/^jordan lee(?: \\(demo investor\\))?$/i.test(name)) {
+      if (/^jordan lee(?: \(demo investor\))?$/i.test(name)) {
         await ensureCoiDemoFixtures(session);
       }
       result = await session.run(
