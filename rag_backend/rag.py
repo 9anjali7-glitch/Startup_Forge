@@ -72,7 +72,7 @@ def generate_model_reply(messages, temperature=0.35, allow_local_fallback=True, 
     """Use the selected hosted model, with local Ollama only for legacy callers."""
     openai_first = AI_PROVIDER in ("openai", "chatgpt")
     if openai_first and OPENAI_API_KEY:
-        answer = _generate_openai_reply(messages, timeout_seconds=12 if fast else 18, max_output_tokens=600 if fast else 1200)
+        answer = _generate_openai_reply(messages, timeout_seconds=8 if fast else 18, max_output_tokens=500 if fast else 1200)
         if answer:
             return answer
 
@@ -90,7 +90,7 @@ def generate_model_reply(messages, temperature=0.35, allow_local_fallback=True, 
         ]
         payload = {
             "contents": contents,
-            "generationConfig": {"temperature": temperature, "maxOutputTokens": 600 if fast else 1200},
+            "generationConfig": {"temperature": temperature, "maxOutputTokens": 500 if fast else 1200},
         }
         if system_instruction:
             payload["systemInstruction"] = {"parts": [{"text": system_instruction}]}
@@ -102,7 +102,7 @@ def generate_model_reply(messages, temperature=0.35, allow_local_fallback=True, 
                         f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                         headers={"x-goog-api-key": GEMINI_API_KEY},
                         json=payload,
-                        timeout=httpx.Timeout(12.0 if fast else 18.0, connect=4.0),
+                        timeout=httpx.Timeout(8.0 if fast else 18.0, connect=3.0),
                     )
                     response.raise_for_status()
                     candidates = response.json().get("candidates", [])
@@ -876,7 +876,7 @@ def assist_with_business_chat(message: str, history: list, user_context: str = "
         "role": "user",
         "content": (f"StartupForge context: {context}\n" if context else "") + message.strip()[:2000],
     })
-    answer = generate_model_reply(messages, temperature=0.55, allow_local_fallback=False, fast=False)
+    answer = generate_model_reply(messages, temperature=0.4, allow_local_fallback=False, fast=True)
     if answer:
         return answer
     if not GEMINI_API_KEY and not OPENAI_API_KEY and not MISTRAL_CLIENT:
@@ -913,7 +913,7 @@ def explain_market_question(message: str, history: list, user_context: str = "")
         "content": (f"Market context (may be incomplete):\n{context}\n\n" if context else "") + message.strip()[:2000],
     })
     # Try both configured hosted models; the primary can be temporarily unavailable.
-    answer = generate_model_reply(messages, temperature=0.25, allow_local_fallback=False, fast=False)
+    answer = generate_model_reply(messages, temperature=0.2, allow_local_fallback=False, fast=True)
     if answer:
         return answer.strip()
 
