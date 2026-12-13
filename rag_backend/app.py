@@ -41,6 +41,12 @@ class AssistantChatRequest(BaseModel):
     history: list[dict] = Field(default_factory=list, max_length=12)
     userContext: str = Field(default="", max_length=3000)
 
+class BusinessChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+    history: list[dict] = Field(default_factory=list, max_length=12)
+    userContext: str = Field(default="", max_length=2000)
+
+
 class MarketGuideRequest(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
     history: list[dict] = Field(default_factory=list, max_length=12)
@@ -197,6 +203,13 @@ def chat_endpoint(req: ChatRequest):
 def assistant_chat_endpoint(req: AssistantChatRequest):
     from rag import assist_with_chat
     answer = assist_with_chat(req.message, req.history, req.userContext)
+    return {"response": answer}
+
+
+@app.post("/business/chat")
+def business_chat_endpoint(req: BusinessChatRequest):
+    from rag import assist_with_business_chat
+    answer = assist_with_business_chat(req.message, req.history, req.userContext)
     return {"response": answer}
 
 
