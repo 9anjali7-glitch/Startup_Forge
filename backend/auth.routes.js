@@ -224,6 +224,10 @@ router.post('/register', limitAuthAttempts, async (req, res) => {
 router.post('/login', limitAuthAttempts, async (req, res) => {
   const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  const requestedRole = typeof req.body?.role === 'string' ? req.body.role.trim().toLowerCase() : '';
+  if (!['founder', 'investor'].includes(requestedRole)) {
+    return res.status(400).json({ error: 'Select Founder or Investor before signing in.' });
+  }
   if (email.length > 254 || password.length > 128) return res.status(400).json({ error: 'Email or password is invalid.' });
   try {
     await ensureAuthSchema();
@@ -234,6 +238,10 @@ router.post('/login', limitAuthAttempts, async (req, res) => {
     const account = result.rows[0];
     if (!account || !(await verifyPassword(password, account.password_hash))) {
       return res.status(401).json({ error: 'Email or password is incorrect.' });
+    }
+    if (account.role !== requestedRole) {
+      const accountRole = account.role === 'founder' ? 'Founder' : 'Investor';
+      return res.status(403).json({ error: `This account is registered as a ${accountRole}. Select ${accountRole} and try again.` });
     }
     const { token, expiresAt } = await createSession(account);
     res.json({ success: true, token, expiresAt, user: publicAccount({ ...account, expiresAt }) });
