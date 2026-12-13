@@ -136,7 +136,7 @@ export function MarketIntelligence({ compact = false }: { compact?: boolean }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message, userContext, history: guideMessages.slice(-8) }),
-        signal: AbortSignal.timeout(90000),
+        signal: AbortSignal.timeout(20000),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || data.error || `Assistant request failed (${response.status})`);

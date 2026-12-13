@@ -73,6 +73,7 @@ export const AiChatComposer = ({ currentUser, recipientName, conversation, onClo
           userContext: context,
           history: turns.slice(-8),
         }),
+        signal: AbortSignal.timeout(20000),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || data.error || `Assistant request failed (${response.status})`);
