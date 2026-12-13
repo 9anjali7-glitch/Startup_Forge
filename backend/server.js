@@ -197,45 +197,34 @@ app.post('/api/login', async (req, res) => {
   try {
     let result;
     if (role === 'investor') {
-      // Provide a valid sign-in for the explicitly synthetic screening demo.
-      // Seeding is repeatable and isolated to this one named demo account.
-      if (/^jordan lee(?: \(demo investor\))?$/i.test(name)) {
+      // Seed the synthetic example only on its first explicit demo login.
+      if (/^jordan lee(?: \\(demo investor\\))?$/i.test(name)) {
         await ensureCoiDemoFixtures(session);
       }
       result = await session.run(
-        `MATCH (u:Investor) WHERE toLower(trim(u.name)) = toLower($name)
-           OR (toLower($name) = 'jordan lee' AND u.id = 'demo-investor-jordan-lee')
+        `MATCH (u:Investor)
+         WHERE toLower(trim(u.name)) = toLower($name)
+            OR toLower(trim(coalesce(u.firm_name, ''))) = toLower($name)
+            OR (toLower($name) = 'jordan lee' AND u.id = 'demo-investor-jordan-lee')
          RETURN u.id AS id, u.name AS name, u.firm_name AS headline, 'investor' AS role
-         ORDER BY u.id LIMIT 1`,
+         ORDER BY CASE
+           WHEN toLower(trim(u.name)) = toLower($name) THEN 0
+           WHEN toLower($name) = 'jordan lee' AND u.id = 'demo-investor-jordan-lee' THEN 1
+           ELSE 2
+         END, u.id
+         LIMIT 1`,
         { name }
       );
-      // If the supplied name is a fund name, choose a deterministic matching
-      // investor profile instead of treating a shared fund as an ambiguous person.
-      if (result.records.length === 0) {
-        result = await session.run(
-          `MATCH (u:Investor) WHERE toLower(trim(coalesce(u.firm_name, ''))) = toLower($name)
-           RETURN u.id AS id, u.name AS name, u.firm_name AS headline, 'investor' AS role
-           ORDER BY u.id LIMIT 1`,
-          { name }
-        );
-      }
     } else {
       result = await session.run(
-        `MATCH (u:Company) WHERE toLower(trim(u.name)) = toLower($name)
+        `MATCH (u:Company)
+         WHERE toLower(trim(u.name)) = toLower($name)
+            OR toLower(trim(coalesce(u.founder, ''))) = toLower($name)
          RETURN u.id AS id, coalesce(u.founder, u.name) AS name, u.name AS headline, 'founder' AS role
-         ORDER BY u.id LIMIT 1`,
+         ORDER BY CASE WHEN toLower(trim(u.name)) = toLower($name) THEN 0 ELSE 1 END, u.id
+         LIMIT 1`,
         { name }
       );
-      // The demo helper uses the company name. Resolve that exact company first;
-      // only ask for a person's full name when no company matches.
-      if (result.records.length === 0) {
-        result = await session.run(
-          `MATCH (u:Company) WHERE toLower(trim(coalesce(u.founder, ''))) = toLower($name)
-           RETURN u.id AS id, u.founder AS name, u.name AS headline, 'founder' AS role
-           ORDER BY u.id LIMIT 1`,
-          { name }
-        );
-      }
     }
 
     if (result.records.length > 1) {
