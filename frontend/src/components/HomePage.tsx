@@ -40,11 +40,22 @@ const directoryFounders = (foundersData as any[]).slice(0, 10).map((founder, ind
   };
 });
 
+const directoryInvestors = (investorsData as any[]).slice(0, 10).map((investor) => ({
+  id: `investor-${investor.id}`,
+  name: investor.name,
+  company: investor.firm_name,
+  round: investor.investmentStage,
+  umbrella: investor.primaryDomain || investor.secondaryDomain,
+  avatar: investor.avatar || undefined,
+}));
+
 export function HomePage({ currentUser, onNavigate, onSearch, onQueryChange, ragResults, isSearching, onCheckConflict }: HomePageProps) {
+  const isFounderDashboard = currentUser.role === 'founder';
   const { unreadAlerts, unreadInbox } = useUnreadBadges(String(currentUser?.id || ''));
   const [searchQuery, setSearchQuery] = useState('');
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [topFounders, setTopFounders] = useState<any[]>(directoryFounders);
+  const featuredProfiles = isFounderDashboard ? directoryInvestors : topFounders;
   const [topFoundersLoading, setTopFoundersLoading] = useState(false);
   const [topFoundersError, setTopFoundersError] = useState<string | null>(null);
   const [founderRetry, setFounderRetry] = useState(0);
@@ -67,23 +78,31 @@ export function HomePage({ currentUser, onNavigate, onSearch, onQueryChange, rag
   const [isStatsOpen, setIsStatsOpen] = useState(false);
 
   const handleFindInvestors = () => {
-    const directory = investorsData as { id: number; name: string; firm_name: string; headline?: string }[];
-    const fallbackMatches = [
-      directory.find((investor) => investor.firm_name.toLowerCase().includes('sequoia')),
-      directory.find((investor) => investor.firm_name.toLowerCase().includes('andreessen')),
-      directory.find((investor) => investor.firm_name.toLowerCase().includes('y combinator')),
-    ].filter((investor): investor is NonNullable<typeof investor> => Boolean(investor)).map((investor) => ({
-      name: investor.name,
-      profileId: `investor-${investor.id}`,
-      profileName: investor.name,
-      profileHeadline: investor.headline || investor.firm_name,
-      safety_label: 'Directory profile',
-      match_score: null,
-      confidence_score: null,
-      activity_volatility: null,
-    }));
+    const fallbackMatches = isFounderDashboard
+      ? directoryInvestors.slice(0, 3).map((investor) => ({
+          name: investor.name,
+          profileId: investor.id,
+          profileName: investor.name,
+          profileHeadline: investor.company,
+          safety_label: 'Directory profile',
+          match_score: null,
+          confidence_score: null,
+          activity_volatility: null,
+        }))
+      : directoryFounders.slice(0, 3).map((founder) => ({
+          name: founder.name,
+          profileId: founder.id,
+          profileName: founder.name,
+          profileHeadline: founder.company,
+          safety_label: 'Directory profile',
+          match_score: null,
+          confidence_score: null,
+          activity_volatility: null,
+        }));
     setInvestorMatches(fallbackMatches);
-    setInvestorMatchError('Directory profiles only: this dataset has no verified sector mandates, so fit scores are not shown.');
+    setInvestorMatchError(isFounderDashboard
+      ? 'Investor directory profiles only: fit scores are not shown because current mandates are not verified.'
+      : 'Founder directory profiles only: funding details should be checked against primary sources.');
     setShowFindInvestorsModal(true);
   };
 
@@ -156,7 +175,7 @@ export function HomePage({ currentUser, onNavigate, onSearch, onQueryChange, rag
     const refreshInvestments = () => { void fetchInvestments(); };
 
     if (currentUser.id) {
-      fetchFounders();
+      if (!isFounderDashboard) fetchFounders();
       fetchInvestments();
     }
     const refreshInterval = window.setInterval(refreshInvestments, 30_000);
@@ -322,6 +341,16 @@ export function HomePage({ currentUser, onNavigate, onSearch, onQueryChange, rag
 
       {/* --- Main Dashboard Content --- */}
       <div className="w-full px-0 md:px-6 pt-0 md:pt-6 pb-20 md:pb-8 flex-1 relative">
+        <div className={`mb-4 rounded-2xl border px-5 py-5 md:px-7 md:py-6 ${isFounderDashboard ? 'border-indigo-100 bg-gradient-to-r from-indigo-50 to-white' : 'border-teal-100 bg-gradient-to-r from-teal-50 to-white'}`}>
+          <p className={`text-xs font-bold uppercase tracking-[0.16em] ${isFounderDashboard ? 'text-indigo-700' : 'text-teal-700'}`}>{isFounderDashboard ? 'Founder Workspace' : 'Investor Workspace'}</p>
+          <div className="mt-2 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <h1 className="text-2xl md:text-3xl font-black tracking-tight text-slate-900">{isFounderDashboard ? 'Build your next funding round' : 'Discover companies worth backing'}</h1>
+              <p className="mt-1 max-w-2xl text-sm text-slate-600">{isFounderDashboard ? 'Find relevant investors, prepare for fundraising, and follow market conditions.' : 'Explore founders, review reported investment activity, and follow market conditions.'}</p>
+            </div>
+            <button type="button" onClick={() => isFounderDashboard ? handleFindInvestors() : onNavigate('network')} className={`shrink-0 rounded-xl px-4 py-2.5 text-sm font-bold text-white shadow-sm transition-colors ${isFounderDashboard ? 'bg-indigo-700 hover:bg-indigo-800' : 'bg-teal-700 hover:bg-teal-800'}`}>{isFounderDashboard ? 'Find investors' : 'Browse founders'}</button>
+          </div>
+        </div>
         <div className="relative flex flex-row w-full gap-6 px-4 md:px-0 pt-4 md:pt-0 items-start">
 
           {/* COLUMN 1: RAG Chatbot (Desktop Only) */}
@@ -363,7 +392,7 @@ export function HomePage({ currentUser, onNavigate, onSearch, onQueryChange, rag
 
               {/* 1. Founders Section (Top on Mobile) */}
               <div className="flex-shrink-0 min-h-[420px] lg:min-h-[400px] pt-2 lg:pt-0">
-                <FoundersPanel topFounders={topFounders} onNavigate={onNavigate} loading={topFoundersLoading} error={topFoundersError} onRetry={() => setFounderRetry(value => value + 1)} />
+                <FoundersPanel topFounders={featuredProfiles} profileType={isFounderDashboard ? 'investor' : 'founder'} onNavigate={onNavigate} loading={!isFounderDashboard && topFoundersLoading} error={!isFounderDashboard ? topFoundersError : null} onRetry={() => setFounderRetry(value => value + 1)} />
               </div>
 
               {/* 2. Stats Section (Middle on Mobile, Right Column on Desktop) */}
@@ -454,7 +483,7 @@ export function HomePage({ currentUser, onNavigate, onSearch, onQueryChange, rag
             <div className="px-4 py-2 border-b border-slate-100 flex items-center justify-between bg-slate-50">
               <h3 className="font-bold text-sm text-slate-800 flex items-center gap-2">
                 <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
-                Your Matches
+                {isFounderDashboard ? 'Investor Profiles' : 'Founder Profiles'}
               </h3>
               <button
                 onClick={() => setShowFindInvestorsModal(false)}
@@ -466,7 +495,7 @@ export function HomePage({ currentUser, onNavigate, onSearch, onQueryChange, rag
 
             {(isFindingInvestors || investorMatchError) && (
               <div className="px-3 py-2 text-[10px] leading-relaxed text-slate-600 bg-indigo-50 border-b border-indigo-100" role="status">
-                {isFindingInvestors ? 'Checking fit… investor profiles are available now.' : investorMatchError}
+                {isFindingInvestors ? (isFounderDashboard ? 'Checking investor fit…' : 'Loading founders…') : investorMatchError}
               </div>
             )}
 

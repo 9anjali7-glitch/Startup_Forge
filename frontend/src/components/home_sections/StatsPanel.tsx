@@ -97,12 +97,12 @@ export const StatsPanel = ({
                 <div className="relative flex flex-col h-full">
                     <div className="flex items-center gap-2 mb-4">
                         <Users className="w-5 h-5 text-slate-800" />
-                        <h3 className="font-bold text-gray-900 text-lg"><b>Find Investors Like Me</b></h3>
+                        <h3 className="font-bold text-gray-900 text-lg"><b>{currentUser.role === 'founder' ? 'Find Investors' : 'Explore Founders'}</b></h3>
                     </div>
 
                     <div className="flex-1 flex flex-col justify-center items-center text-center">
                         <p className="text-sm text-gray-500 mb-6 leading-relaxed">
-                            Browse investor profiles. Personalized fit requires verified sector and stage mandates.
+                            {currentUser.role === 'founder' ? 'Browse investor profiles and check each fund’s current sector and stage focus.' : 'Browse founder profiles and company funding history; confirm details with primary sources.'}
                         </p>
 
                         <button
@@ -117,7 +117,7 @@ export const StatsPanel = ({
                                 </>
                             ) : (
                                 <>
-                                    Browse Investors <ArrowUpRight className="w-4 h-4" />
+                                    {currentUser.role === 'founder' ? 'Browse Investors' : 'Browse Founders'} <ArrowUpRight className="w-4 h-4" />
                                 </>
                             )}
                         </button>
