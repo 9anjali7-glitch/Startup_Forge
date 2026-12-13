@@ -157,7 +157,7 @@ router.post("/check", async (req, res) => {
 
         if (directResult.records.length > 0) {
             const isPublicSource = directResult.records.some(r => ["investment_properties", "competition_properties"].some(key => String(r.get(key)?.evidence_type || "").includes("public-source")));
-            const isSynthetic = directResult.records.some(r => String(r.get("competition_properties")?.evidence_type || "").includes("synthetic demo fixture"));
+            const isSynthetic = directResult.records.some(r => String(r.get("competition_properties")?.evidence_type || "").includes("synthetic"));
             return res.json({
                 hasConflict: true,
                 conflictLevel: 1,
