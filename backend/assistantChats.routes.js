@@ -104,9 +104,10 @@ router.post('/:conversationId/turn', async (req, res) => {
   if (!userMessage || userMessage.length > 4000 || !assistantMessage || assistantMessage.length > 12000) {
     return res.status(400).json({ error: 'The chat turn is empty or too long to save.' });
   }
-  const client = await pool.connect();
+  let client;
   try {
     await ensureAssistantChatSchema();
+    client = await pool.connect();
     await client.query('BEGIN');
     const updated = await client.query(`
       UPDATE assistant_conversations
@@ -126,11 +127,11 @@ router.post('/:conversationId/turn', async (req, res) => {
     await client.query('COMMIT');
     return res.json({ conversation: updated.rows[0] });
   } catch (error) {
-    await client.query('ROLLBACK').catch(() => {});
+    if (client) await client.query('ROLLBACK').catch(() => {});
     console.error('Assistant chat turn save failed:', error.message);
     return res.status(503).json({ error: 'This answer could not be added to saved chat history.' });
   } finally {
-    client.release();
+    if (client) client.release();
   }
 });
 
