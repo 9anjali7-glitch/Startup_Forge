@@ -47,6 +47,99 @@ async function ensureCoiDemoFixtures(session) {
   `);
 }
 
+
+async function ensureCoiSyntheticSamples(session) {
+  await session.run(`
+    MERGE (aster:Investor {id: 'synthetic-investor-aster-vale'})
+    SET aster.name = 'Aster Vale Ventures', aster.firm_name = 'Aster Vale Ventures',
+        aster.domain = 'Financial Technology', aster.demo_fixture = true,
+        aster.synthetic_sample = true, aster.profile_source = 'StartupForge synthetic sample data'
+    MERGE (cobalt:Company {id: 'synthetic-cobalt-ledger'})
+    SET cobalt.name = 'Cobalt Ledger Systems', cobalt.domain = 'Financial Technology',
+        cobalt.description = 'Synthetic portfolio company used only in a conflict screening sample.',
+        cobalt.demo_fixture = true, cobalt.synthetic_sample = true
+    MERGE (pineforge:Company {id: 'synthetic-pineforge-payments'})
+    SET pineforge.name = 'Pineforge Payments', pineforge.domain = 'Financial Technology',
+        pineforge.description = 'Synthetic target company used only in a conflict screening sample.',
+        pineforge.demo_fixture = true, pineforge.synthetic_sample = true
+    MERGE (aster)-[asterInvestment:INVESTED_IN]->(cobalt)
+    SET asterInvestment.evidence_type = 'synthetic test fixture',
+        asterInvestment.notes = 'Fictional investment created for a StartupForge screening sample.'
+    MERGE (cobalt)-[asterCompetition:COMPETES_WITH]->(pineforge)
+    SET asterCompetition.evidence_type = 'synthetic test fixture',
+        asterCompetition.notes = 'Fictional competitor link created for a StartupForge screening sample.'
+
+    MERGE (morrow:Investor {id: 'synthetic-investor-morrow-bay'})
+    SET morrow.name = 'Morrow Bay Capital', morrow.firm_name = 'Morrow Bay Capital',
+        morrow.domain = 'Financial Technology', morrow.demo_fixture = true,
+        morrow.synthetic_sample = true, morrow.profile_source = 'StartupForge synthetic sample data'
+    MERGE (copperleaf:Company {id: 'synthetic-copperleaf-holdings'})
+    SET copperleaf.name = 'Copperleaf Holdings', copperleaf.domain = 'Financial Technology',
+        copperleaf.description = 'Synthetic parent company used only in a conflict screening sample.',
+        copperleaf.demo_fixture = true, copperleaf.synthetic_sample = true
+    MERGE (fieldstone:Company {id: 'synthetic-fieldstone-billing'})
+    SET fieldstone.name = 'Fieldstone Billing', fieldstone.domain = 'Financial Technology',
+        fieldstone.description = 'Synthetic subsidiary used only in a conflict screening sample.',
+        fieldstone.demo_fixture = true, fieldstone.synthetic_sample = true
+    MERGE (silverline:Company {id: 'synthetic-silverline-pay'})
+    SET silverline.name = 'Silverline Pay', silverline.domain = 'Financial Technology',
+        silverline.description = 'Synthetic target company used only in a conflict screening sample.',
+        silverline.demo_fixture = true, silverline.synthetic_sample = true
+    MERGE (morrow)-[morrowInvestment:INVESTED_IN]->(copperleaf)
+    SET morrowInvestment.evidence_type = 'synthetic test fixture',
+        morrowInvestment.notes = 'Fictional investment created for a StartupForge screening sample.'
+    MERGE (copperleaf)-[morrowOwnership:HAS_SUBSIDIARY]->(fieldstone)
+    SET morrowOwnership.evidence_type = 'synthetic test fixture'
+    MERGE (fieldstone)-[morrowCompetition:COMPETES_WITH]->(silverline)
+    SET morrowCompetition.evidence_type = 'synthetic test fixture',
+        morrowCompetition.notes = 'Fictional competitor link created for a StartupForge screening sample.'
+
+    MERGE (juniper:Investor {id: 'synthetic-investor-juniper-strand'})
+    SET juniper.name = 'Juniper Strand Partners', juniper.firm_name = 'Juniper Strand Partners',
+        juniper.domain = 'Robotics', juniper.demo_fixture = true,
+        juniper.synthetic_sample = true, juniper.profile_source = 'StartupForge synthetic sample data'
+    MERGE (brightwell:Company {id: 'synthetic-brightwell-robotics'})
+    SET brightwell.name = 'Brightwell Robotics', brightwell.domain = 'Robotics',
+        brightwell.description = 'Synthetic portfolio company used only in a conflict screening sample.',
+        brightwell.demo_fixture = true, brightwell.synthetic_sample = true
+    MERGE (northwind:Company {id: 'synthetic-northwind-automation'})
+    SET northwind.name = 'Northwind Automation', northwind.domain = 'Robotics',
+        northwind.description = 'Synthetic target company used only in a conflict screening sample.',
+        northwind.demo_fixture = true, northwind.synthetic_sample = true
+    MERGE (juniper)-[juniperInvestment:INVESTED_IN]->(brightwell)
+    SET juniperInvestment.evidence_type = 'synthetic test fixture',
+        juniperInvestment.notes = 'Fictional investment created for a StartupForge screening sample.'
+    MERGE (brightwell)-[juniperCompetition:COMPETES_WITH]->(northwind)
+    SET juniperCompetition.evidence_type = 'synthetic test fixture',
+        juniperCompetition.notes = 'Fictional competitor link created for a StartupForge screening sample.'
+
+    MERGE (cinder:Investor {id: 'synthetic-investor-cinder-peak'})
+    SET cinder.name = 'Cinder Peak Capital', cinder.firm_name = 'Cinder Peak Capital',
+        cinder.domain = 'Healthcare Technology', cinder.demo_fixture = true,
+        cinder.synthetic_sample = true, cinder.profile_source = 'StartupForge synthetic sample data'
+    MERGE (ridgeway:Company {id: 'synthetic-ridgeway-health'})
+    SET ridgeway.name = 'Ridgeway Health Holdings', ridgeway.domain = 'Healthcare Technology',
+        ridgeway.description = 'Synthetic parent company used only in a conflict screening sample.',
+        ridgeway.demo_fixture = true, ridgeway.synthetic_sample = true
+    MERGE (clearwater:Company {id: 'synthetic-clearwater-care'})
+    SET clearwater.name = 'Clearwater Care Network', clearwater.domain = 'Healthcare Technology',
+        clearwater.description = 'Synthetic subsidiary used only in a conflict screening sample.',
+        clearwater.demo_fixture = true, clearwater.synthetic_sample = true
+    MERGE (hearthside:Company {id: 'synthetic-hearthside-clinics'})
+    SET hearthside.name = 'Hearthside Clinics', hearthside.domain = 'Healthcare Technology',
+        hearthside.description = 'Synthetic target company used only in a conflict screening sample.',
+        hearthside.demo_fixture = true, hearthside.synthetic_sample = true
+    MERGE (cinder)-[cinderInvestment:INVESTED_IN]->(ridgeway)
+    SET cinderInvestment.evidence_type = 'synthetic test fixture',
+        cinderInvestment.notes = 'Fictional investment created for a StartupForge screening sample.'
+    MERGE (ridgeway)-[cinderOwnership:HAS_SUBSIDIARY]->(clearwater)
+    SET cinderOwnership.evidence_type = 'synthetic test fixture'
+    MERGE (clearwater)-[cinderCompetition:COMPETES_WITH]->(hearthside)
+    SET cinderCompetition.evidence_type = 'synthetic test fixture',
+        cinderCompetition.notes = 'Fictional competitor link created for a StartupForge screening sample.'
+  `);
+}
+
 async function ensureCoiPublicExamples(session) {
   await session.run(`
     MERGE (berkshire:Investor {id: 'public-example-berkshire-hathaway'})
@@ -94,4 +187,4 @@ async function ensureCoiPublicExamples(session) {
   `);
 }
 
-module.exports = { ensureCoiDemoFixtures, ensureCoiPublicExamples };
+module.exports = { ensureCoiDemoFixtures, ensureCoiPublicExamples, ensureCoiSyntheticSamples };

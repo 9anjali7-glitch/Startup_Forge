@@ -47,3 +47,17 @@ docker compose exec backend node seed_coi_data.js
 The seeder only merges its demo nodes and relationships; it does not delete database data.
 
 
+
+
+## Additional synthetic sample scenarios
+
+The Institutional Conflict Check page includes four extra synthetic screening paths. Their investor and company names contain no “Demo” suffix, but the paths are fictional and marked as synthetic sample data in the result:
+
+| Type | Investor | Investment path | Target |
+| --- | --- | --- | --- |
+| Direct | Aster Vale Ventures | Cobalt Ledger Systems | Pineforge Payments |
+| Indirect | Morrow Bay Capital | Copperleaf Holdings → Fieldstone Billing | Silverline Pay |
+| Direct | Juniper Strand Partners | Brightwell Robotics | Northwind Automation |
+| Indirect | Cinder Peak Capital | Ridgeway Health Holdings → Clearwater Care Network | Hearthside Clinics |
+
+Use the “Synthetic sample scenarios” cards in Institutional Conflict Check. Selecting a card merges these named fixtures into Neo4j without deleting any existing graph data.

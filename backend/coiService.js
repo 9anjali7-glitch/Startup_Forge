@@ -1,6 +1,6 @@
 const express = require('express');
 const neo4j = require('neo4j-driver');
-const { ensureCoiDemoFixtures, ensureCoiPublicExamples } = require('./coiDemoFixtures');
+const { ensureCoiDemoFixtures, ensureCoiPublicExamples, ensureCoiSyntheticSamples } = require('./coiDemoFixtures');
 
 const router = express.Router();
 
@@ -77,6 +77,17 @@ router.post("/check", async (req, res) => {
             await ensureCoiPublicExamples(session);
             investorName = 'Berkshire Hathaway Inc. (Public Example)';
         }
+        const syntheticShowcasePairs = [
+            ['aster vale ventures', 'pineforge payments'],
+            ['morrow bay capital', 'silverline pay'],
+            ['juniper strand partners', 'northwind automation'],
+            ['cinder peak capital', 'hearthside clinics'],
+        ];
+        const normalizedInvestor = String(investorName).trim().toLowerCase();
+        const normalizedTarget = String(targetCompany).trim().toLowerCase();
+        if (syntheticShowcasePairs.some(([investor, target]) => investor === normalizedInvestor && target === normalizedTarget)) {
+            await ensureCoiSyntheticSamples(session);
+        }
         const targetDisplayName = String(targetCompany).replace(/\.$/, '');
         /* ======================================================
            🔴 LEVEL 2 — HARD COI (DERIVED: Parent + Competition)
@@ -103,7 +114,7 @@ router.post("/check", async (req, res) => {
 
         if (level2Result.records.length > 0) {
             const isPublicSource = level2Result.records.some(r => ["investment_properties", "ownership_properties", "competition_properties"].some(key => String(r.get(key)?.evidence_type || "").includes("public-source")));
-            const isSynthetic = level2Result.records.some(r => ["investment_properties", "ownership_properties", "competition_properties"].some(key => String(r.get(key)?.evidence_type || "").includes("synthetic demo fixture")));
+            const isSynthetic = level2Result.records.some(r => ["investment_properties", "ownership_properties", "competition_properties"].some(key => String(r.get(key)?.evidence_type || "").includes("synthetic")));
             return res.json({
                 hasConflict: true,
                 conflictLevel: 2,
@@ -127,7 +138,7 @@ router.post("/check", async (req, res) => {
                     ownership: r.get("ownership_properties") || {},
                     competition: r.get("competition_properties") || {}
                 })), 2),
-                dataClassification: isPublicSource ? "public-source screening path" : isSynthetic ? "synthetic demo fixture" : "StartupForge relationship graph",
+                dataClassification: isPublicSource ? "public-source screening path" : isSynthetic ? "synthetic sample data" : "StartupForge relationship graph",
                 reason: `The investor has a recorded investment in ${level2Result.records[0].get("invested_parent")}; that company owns ${level2Result.records[0].get("competing_subsidiary")}, which has a recorded competitor relationship with ${targetDisplayName}. This is an indirect screening signal; review the linked sources and current status.`
             });
         }
@@ -146,7 +157,7 @@ router.post("/check", async (req, res) => {
 
         if (directResult.records.length > 0) {
             const isPublicSource = directResult.records.some(r => ["investment_properties", "competition_properties"].some(key => String(r.get(key)?.evidence_type || "").includes("public-source")));
-            const isSynthetic = directResult.records.some(r => String(r.get("competition_properties")?.evidence_type || "").includes("synthetic demo fixture"));
+            const isSynthetic = directResult.records.some(r => String(r.get("competition_properties")?.evidence_type || "").includes("synthetic"));
             return res.json({
                 hasConflict: true,
                 conflictLevel: 1,
@@ -169,7 +180,7 @@ router.post("/check", async (req, res) => {
                     investment: r.get("investment_properties") || {},
                     competition: r.get("competition_properties") || {}
                 })), 1),
-                dataClassification: isPublicSource ? "public-source screening path" : isSynthetic || directResult.records.some(r => r.get("investor_demo") || r.get("target_demo")) ? "synthetic demo fixture" : "StartupForge relationship graph",
+                dataClassification: isPublicSource ? "public-source screening path" : isSynthetic || directResult.records.some(r => r.get("investor_demo") || r.get("target_demo")) ? "synthetic sample data" : "StartupForge relationship graph",
                 reason: `The investor has a recorded investment in ${directResult.records[0].get("portfolio_company")}, which has a recorded competitor relationship with ${targetDisplayName}. This is a direct portfolio screening signal; review the linked sources and current status.`
             });
         }

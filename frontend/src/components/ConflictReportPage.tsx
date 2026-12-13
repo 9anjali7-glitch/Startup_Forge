@@ -358,9 +358,9 @@ const ConflictReportPage = ({
                                         </div>
                                     </div>
 
-                                    {conflictData?.dataClassification === "synthetic demo fixture" && (
+                                    {String(conflictData?.dataClassification || "").startsWith("synthetic") && (
                                         <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                                            <strong>Synthetic demo data.</strong> This relationship path is seeded for demonstration and is not a real-world investment or diligence finding.
+                                            <strong>Synthetic sample data.</strong> This fictional relationship path is for testing and is not a real investment or diligence finding.
                                         </div>
                                     )}
                                     {conflictData?.dataClassification === "public-source screening path" && (
