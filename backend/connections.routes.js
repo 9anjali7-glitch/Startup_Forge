@@ -69,6 +69,7 @@ router.post('/request', async (req, res) => {
         const receiverLabel = normalizedReceiverRole === 'investor' ? 'Investor' : 'Company';
         const senderLookup = graphIdLookup(sender_id);
         let resolvedReceiverId = String(receiver_id);
+        let resolvedReceiverAccount = false;
         if (receiverName) {
             const accountResult = await pool.query(`
                 SELECT user_id, name, organization
@@ -84,6 +85,7 @@ router.post('/request', async (req, res) => {
                 ? exactOrganizationMatches[0]
                 : accountResult.rows.length === 1 ? accountResult.rows[0] : null;
             if (account) {
+                resolvedReceiverAccount = true;
                 resolvedReceiverId = String(account.user_id);
                 receiverName = String(account.name);
                 receiverCompany = String(account.organization);
@@ -96,6 +98,14 @@ router.post('/request', async (req, res) => {
         const receiverNameMatch = receiverLabel === 'Investor'
             ? `(toLower(trim(coalesce(r.name, ''))) = toLower($receiverName) OR toLower(trim(coalesce(r.firm_name, ''))) = toLower($receiverCompany))`
             : `(toLower(trim(coalesce(r.founder, ''))) = toLower($receiverName) OR toLower(trim(coalesce(r.name, ''))) = toLower($receiverName) OR toLower(trim(coalesce(r.name, ''))) = toLower($receiverCompany))`;
+        // Authenticated accounts must be matched by their stable account IDs.
+        // Name fallback is only for public directory profiles without accounts.
+        const senderIdentityMatch = req.auth?.id
+            ? '(toString(s.id) IN $senderIdAliases OR elementId(s) = $senderElementId)'
+            : `(toString(s.id) IN $senderIdAliases OR elementId(s) = $senderElementId OR ${senderNameMatch})`;
+        const receiverIdentityMatch = resolvedReceiverAccount
+            ? '(toString(r.id) IN $receiverIdAliases OR elementId(r) = $receiverElementId)'
+            : `(toString(r.id) IN $receiverIdAliases OR elementId(r) = $receiverElementId OR ${receiverNameMatch})`;
 
         // Account sync can be deferred when the graph is unavailable during login.
         // Recreate the authenticated sender profile here so the request is not
@@ -145,8 +155,8 @@ router.post('/request', async (req, res) => {
 
         const result = await session.run(`
             MATCH (s:${senderLabel}), (r:${receiverLabel})
-            WHERE (toString(s.id) IN $senderIdAliases OR elementId(s) = $senderElementId OR ${senderNameMatch})
-              AND (toString(r.id) IN $receiverIdAliases OR elementId(r) = $receiverElementId OR ${receiverNameMatch})
+            WHERE ${senderIdentityMatch}
+              AND ${receiverIdentityMatch}
             WITH s, r
             ORDER BY elementId(s), elementId(r)
             LIMIT 1
