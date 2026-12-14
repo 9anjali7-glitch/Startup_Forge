@@ -13,7 +13,7 @@ test('normalizes numeric graph IDs, including Neo4j float strings', () => {
 
 test('does not treat frontend directory IDs as graph IDs', () => {
   assert.deepEqual(graphIdLookup('Investor-3'), { aliases: [], elementId: '' });
-  assert.equal(sameGraphId('investor-3', 'neo4j:investor-3'), true);
+  assert.equal(sameGraphId('investor-3', 'neo4j:investor-3'), false);
 });
 
 test('resolves Neo4j-prefixed IDs and keeps distinct IDs separate', () => {
