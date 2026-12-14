@@ -669,7 +669,7 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
       type: 'request_clear',
       ts: Date.now()
     };
-    (currentUser.isDemo ? gun.get('startupforge-demo-v1').get('messages') : gun.get('chats')).get(currentRoomKey).set(payload);
+    gun.get('startupforge-demo-v1').get('messages').get(currentRoomKey).set(payload);
     // Optimistically show pending state or just wait? 
     // Usually only receiver needs to know. 
     // But we should maybe show "Waiting for confirmation"
@@ -693,8 +693,8 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
     (currentUser.isDemo ? gun.get('startupforge-demo-v1').get('messages') : gun.get('chats')).get(currentRoomKey).set(payload);
 
     // 2. Actually Nullify Data (Best Effort)
-    (currentUser.isDemo ? gun.get('startupforge-demo-v1').get('messages') : gun.get('chats')).get(currentRoomKey).map().once((msg: any, key: string) => {
-      (currentUser.isDemo ? gun.get('startupforge-demo-v1').get('messages') : gun.get('chats')).get(currentRoomKey).get(key).put(null);
+    gun.get('startupforge-demo-v1').get('messages').get(currentRoomKey).map().once((msg: any, key: string) => {
+      gun.get('startupforge-demo-v1').get('messages').get(currentRoomKey).get(key).put(null);
     });
 
     setClearRequestPending(false);
@@ -992,16 +992,18 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
                 <div className="justify-self-end flex flex-col items-end gap-2">
                   <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 rounded-full border border-slate-100 group cursor-help hover:border-slate-200 transition-colors">
                     <Shield className="w-4 h-4 text-emerald-500 fill-emerald-50" />
-                    <span className="text-xs font-bold text-slate-600 group-hover:text-emerald-700 transition-colors uppercase tracking-wide">Decentralized Chat</span>
+                    <span className="text-xs font-bold text-slate-600 group-hover:text-emerald-700 transition-colors uppercase tracking-wide">Connected account chat</span>
                   </div>
-                  <button
-                    onClick={requestClearChat}
-                    className="text-xs font-bold flex items-center gap-1.5 text-red-500 hover:text-red-700 hover:bg-red-50 px-3 py-1.5 rounded-full transition-colors"
-                    title="Request to Clear Chat"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                    <span className="hidden sm:inline">Clear Chat</span>
-                  </button>
+                  {currentUser.isDemo && (
+                    <button
+                      onClick={requestClearChat}
+                      className="text-xs font-bold flex items-center gap-1.5 text-red-500 hover:text-red-700 hover:bg-red-50 px-3 py-1.5 rounded-full transition-colors"
+                      title="Request to Clear Chat"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      <span className="hidden sm:inline">Clear Chat</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -1206,7 +1208,7 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
                 <div className="mt-2 py-1 flex items-center justify-center gap-1.5 select-none opacity-60 hover:opacity-100 transition-opacity">
                   <Lock className="w-2.5 h-2.5 text-slate-400" />
                   <p className="text-[9px] text-slate-400 font-medium tracking-wide">
-                    End-to-End Encrypted via <span className="font-semibold">Decentralized Ledger</span>
+                    Messages are available only to the two connected account holders.
                   </p>
                 </div>
               </div>
