@@ -20,8 +20,8 @@ for (const file of files) {
   const result = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });
   if (result.status !== 0) {
     failed = true;
-    process.stderr.write(`${path.relative(process.cwd(), file)}\\n${result.stderr || result.stdout}`);
+    process.stderr.write(`${path.relative(process.cwd(), file)}\n${result.stderr || result.stdout}`);
   }
 }
 if (failed) process.exitCode = 1;
-else process.stdout.write(`Syntax check passed for ${files.length} backend JavaScript files.\\n`);
+else process.stdout.write(`Syntax check passed for ${files.length} backend JavaScript files.\n`);
