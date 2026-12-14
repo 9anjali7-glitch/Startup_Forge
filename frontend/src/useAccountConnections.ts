@@ -20,10 +20,13 @@ export function useAccountConnections(isLoggedIn: boolean, currentUser: User, se
   useEffect(() => {
     if (!isLoggedIn || currentUser.isDemo || !currentUser.id) return;
     let active = true;
+    let loading = false;
     const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
     const headers = { 'x-user-id': currentUser.id };
 
     const load = async () => {
+      if (loading) return;
+      loading = true;
       try {
         const [outgoingResponse, connectedResponse] = await Promise.all([
           apiFetch(`${apiUrl}/connections/requests/outgoing`, { headers }),
@@ -32,21 +35,22 @@ export function useAccountConnections(isLoggedIn: boolean, currentUser: User, se
         if (!outgoingResponse.ok || !connectedResponse.ok) throw new Error('Could not load connection status.');
         const [outgoing, connected] = await Promise.all([outgoingResponse.json(), connectedResponse.json()]);
         if (!active) return;
-        setFollowedUsers(new Set(outgoing.flatMap((request: any) => [
+        setFollowedUsers(new Set(outgoing.filter((request: any) => request.status === 'PENDING').flatMap((request: any) => [
           String(request.receiver_id), directoryId(request.receiver_role, request.receiver_name)
         ])));
-        setConnectedUsers(previous => new Set([
-          ...previous,
-          ...connected.flatMap((profile: any) => [
-            String(profile.id), directoryId(profile.role, profile.name)
-          ])
-        ]));
+        setConnectedUsers(new Set(connected.flatMap((profile: any) => [
+          String(profile.id), directoryId(profile.role, profile.name)
+        ])));
       } catch (error) {
         console.warn('Unable to refresh account connections:', error);
+      } finally {
+        loading = false;
       }
     };
 
     void load();
-    return () => { active = false; };
+    const refreshTimer = window.setInterval(() => { void load(); }, 5000);
+    return () => { active = false; window.clearInterval(refreshTimer); };
   }, [isLoggedIn, currentUser.id, currentUser.isDemo, setFollowedUsers, setConnectedUsers]);
 }
+

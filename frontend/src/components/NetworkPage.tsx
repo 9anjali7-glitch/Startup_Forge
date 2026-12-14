@@ -133,9 +133,10 @@ export function NetworkPage({
   };
 
   useEffect(() => {
-    if (currentUser.id) {
-      fetchRequests();
-    }
+    if (!currentUser.id) return;
+    void fetchRequests();
+    const refreshTimer = window.setInterval(() => { void fetchRequests(); }, 5000);
+    return () => window.clearInterval(refreshTimer);
   }, [currentUser.id, currentUser.isDemo, demoConnectionRequests]);
 
   // Close search when clicking outside
@@ -524,4 +525,5 @@ function ProfileModal({ currentUser, onClose, onNavigate }: { currentUser: User,
     </div>
   );
 }
+
 
