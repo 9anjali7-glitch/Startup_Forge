@@ -204,23 +204,25 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
     } catch (e) { console.error(e); }
   };
 
-  // 2. Initializing Chat & Listening to Messages
+  // Real account conversations use the authenticated backend. Demo messages remain synthetic.
   useEffect(() => {
-    if (!selectedConversation || !gun) return;
+    if (!selectedConversation || (currentUser.isDemo && !gun)) return;
 
     let chatNode: any = null;
-    const targetUserId = selectedConversation;
+    let refreshTimer: number | undefined;
+    let active = true;
+    let loading = false;
+    const targetUserId = String(selectedConversation);
 
     const initChat = async () => {
-      setMessages([]); // Clear previous
-      console.log("initChat starting", { targetUserId, currentUser: currentUser.id });
+      setMessages([]);
       try {
         if (currentUser.isDemo) {
-          const roomKey = `demo-${[String(currentUser.id), String(targetUserId)].sort().join('--')}`;
+          const roomKey = `demo-${[String(currentUser.id), targetUserId].sort().join('--')}`;
           setCurrentRoomKey(roomKey);
           const acceptedDemoConnection = demoConnections.find((request: any) => request.status === 'ACCEPTED'
-            && ((String(request.senderId) === String(currentUser.id) && String(request.receiverId) === String(targetUserId))
-              || (String(request.receiverId) === String(currentUser.id) && String(request.senderId) === String(targetUserId))));
+            && ((String(request.senderId) === String(currentUser.id) && String(request.receiverId) === targetUserId)
+              || (String(request.receiverId) === String(currentUser.id) && String(request.senderId) === targetUserId)));
           setCurrentConnectionId(acceptedDemoConnection?.id || null);
           chatNode = gun.get('startupforge-demo-v1').get('messages').get(roomKey);
           chatNode.map().on((node: any, msgId: string) => {
@@ -228,46 +230,77 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
           });
           return;
         }
-        // Get Room Key from Backend
+
         const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
         const res = await apiFetch(`${apiUrl}/chat`, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-user-id': currentUser.id
-          },
-          body: JSON.stringify({ targetUserId: String(targetUserId) })
+          headers: { 'Content-Type': 'application/json', 'x-user-id': currentUser.id },
+          body: JSON.stringify({ targetUserId })
         });
-
         if (!res.ok) {
-          const errText = await res.text();
-          console.error("Failed to init chat", res.status, errText);
-          throw new Error("Failed to init chat");
+          const payload = await res.json().catch(() => ({}));
+          throw new Error(payload.error || 'This conversation is unavailable.');
         }
         const { roomKey, connectionId } = await res.json();
-        console.log("Got roomKey", roomKey, "connectionId", connectionId);
+        if (!active) return;
         setCurrentRoomKey(roomKey);
         setCurrentConnectionId(connectionId);
 
-        // Subscribe to Gun
-        chatNode = gun.get('chats').get(roomKey);
+        const loadMessages = async () => {
+          if (!active || loading) return;
+          loading = true;
+          try {
+            const response = await apiFetch(`${apiUrl}/chat/${encodeURIComponent(targetUserId)}/messages`, {
+              headers: { 'x-user-id': currentUser.id }
+            });
+            if (!response.ok) {
+              const payload = await response.json().catch(() => ({}));
+              throw new Error(payload.error || 'Messages could not be loaded.');
+            }
+            const payload = await response.json();
+            if (!active) return;
+            const pendingClear = payload.clearRequest?.status === 'PENDING'
+              && String(payload.clearRequest.requestedBy) !== String(currentUser.id);
+            setClearRequestPending(Boolean(pendingClear));
+            const incoming = (payload.messages || []).map((message: any) => ({
+              id: String(message.id),
+              senderId: String(message.senderId),
+              content: String(message.content ?? ''),
+              timestamp: Number(message.timestamp) || Date.now(),
+              type: String(message.type || 'text'),
+              fileName: message.fileName || undefined
+            }));
+            setMessages(previous => previous.length === incoming.length
+              && previous.every((message, index) => message.id === incoming[index].id)
+              ? previous : incoming);
+            const last = incoming[incoming.length - 1];
+            if (last) {
+              const preview = last.type === 'image' ? 'Image' : last.type === 'file' ? (last.fileName || 'File') : last.content;
+              setConversations(previous => previous.map(item => item.userId === targetUserId
+                ? { ...item, lastMessage: preview, timestamp: new Date(last.timestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), unread: false }
+                : item));
+            }
+          } catch (error) {
+            console.warn('Unable to refresh account messages:', error);
+          } finally {
+            loading = false;
+          }
+        };
 
-        chatNode.map().on((node: any, msgId: string) => {
-          console.log('INCOMING MSG NODE:', node);
-          if (!node || !node.text) return;
-          processIncomingMessage(node, msgId);
-        });
-
-      } catch (e) { console.error(e); }
+        void loadMessages();
+        refreshTimer = window.setInterval(() => { void loadMessages(); }, 4000);
+      } catch (error) {
+        if (active) console.warn('Unable to open conversation:', error);
+      }
     };
 
-    initChat();
-
+    void initChat();
     return () => {
+      active = false;
+      if (refreshTimer !== undefined) window.clearInterval(refreshTimer);
       if (chatNode) chatNode.off();
     };
   }, [selectedConversation, gun, currentUser.id, currentUser.isDemo]);
-
   const demoConversationIds = currentUser.isDemo ? conversations.map(conversation => conversation.userId).join('|') : '';
   useEffect(() => {
     if (!currentUser.isDemo || !gun || !demoConversationIds) return;
@@ -611,7 +644,7 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
     setMessages(prev => {
       if (prev.find(m => m.id === id)) return prev;
 
-      const content = typeof node.text === 'string' && node.text.startsWith('SEA') ? 'Encrypted Message' : node.text;
+      const content = node.text;
 
       return [...prev, {
         id,
@@ -627,80 +660,131 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
     setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
   };
 
-  const requestClearChat = () => {
-    if (!currentRoomKey || !gun) return;
-    const payload = {
-      sender: currentUser.id,
-      text: "REQUEST_CLEAR",
-      type: 'request_clear',
-      ts: Date.now()
-    };
-    (currentUser.isDemo ? gun.get('startupforge-demo-v1').get('messages') : gun.get('chats')).get(currentRoomKey).set(payload);
-    // Optimistically show pending state or just wait? 
-    // Usually only receiver needs to know. 
-    // But we should maybe show "Waiting for confirmation"
-    alert("Clear request sent. Waiting for other user to accept.");
+  const requestClearChat = async () => {
+    if (!selectedConversation) return;
+    if (currentUser.isDemo) {
+      if (!currentRoomKey || !gun) return;
+      gun.get('startupforge-demo-v1').get('messages').get(currentRoomKey).set({
+        sender: currentUser.id, text: 'REQUEST_CLEAR', type: 'request_clear', ts: Date.now()
+      });
+      window.alert('Clear request sent. Waiting for the other person to accept.');
+      return;
+    }
+    const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+    const response = await apiFetch(`${apiUrl}/chat/${encodeURIComponent(String(selectedConversation))}/clear-request`, {
+      method: 'POST',
+      headers: { 'x-user-id': currentUser.id }
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      window.alert(result.error || 'The clear request could not be sent.');
+      return;
+    }
+    window.alert('Clear request sent. Waiting for the other person to accept.');
   };
 
-  const confirmClearChat = () => {
-    if (!currentRoomKey || !gun) return;
-
-    // 1. Send Accept Message (Trigger for both clients to wipe)
-    const payload = {
-      sender: currentUser.id,
-      text: "ACCEPT_CLEAR",
-      type: 'accept_clear',
-      ts: Date.now()
-    };
-    (currentUser.isDemo ? gun.get('startupforge-demo-v1').get('messages') : gun.get('chats')).get(currentRoomKey).set(payload);
-
-    // 2. Actually Nullify Data (Best Effort)
-    (currentUser.isDemo ? gun.get('startupforge-demo-v1').get('messages') : gun.get('chats')).get(currentRoomKey).map().once((msg: any, key: string) => {
-      (currentUser.isDemo ? gun.get('startupforge-demo-v1').get('messages') : gun.get('chats')).get(currentRoomKey).get(key).put(null);
+  const confirmClearChat = async () => {
+    if (!selectedConversation) return;
+    if (currentUser.isDemo) {
+      if (!currentRoomKey || !gun) return;
+      const payload = { sender: currentUser.id, text: 'ACCEPT_CLEAR', type: 'accept_clear', ts: Date.now() };
+      gun.get('startupforge-demo-v1').get('messages').get(currentRoomKey).set(payload);
+      gun.get('startupforge-demo-v1').get('messages').get(currentRoomKey).map().once((msg: any, key: string) => {
+        gun.get('startupforge-demo-v1').get('messages').get(currentRoomKey).get(key).put(null);
+      });
+      setClearRequestPending(false);
+      return;
+    }
+    const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+    const response = await apiFetch(`${apiUrl}/chat/${encodeURIComponent(String(selectedConversation))}/clear-respond`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-user-id': currentUser.id },
+      body: JSON.stringify({ decision: 'ACCEPTED' })
     });
-
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      window.alert(result.error || 'The clear decision could not be saved.');
+      return;
+    }
+    setMessages([]);
     setClearRequestPending(false);
   };
 
-  const cancelClearRequest = () => {
+  const cancelClearRequest = async () => {
+    if (currentUser.isDemo) {
+      setClearRequestPending(false);
+      return;
+    }
+    if (!selectedConversation) return;
+    const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+    const response = await apiFetch(`${apiUrl}/chat/${encodeURIComponent(String(selectedConversation))}/clear-respond`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-user-id': currentUser.id },
+      body: JSON.stringify({ decision: 'REJECTED' })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      window.alert(result.error || 'The clear decision could not be saved.');
+      return;
+    }
     setClearRequestPending(false);
   };
 
   const sendMessage = async (content?: string) => {
-    console.log('CLICK SEND', {
-      currentRoomKey,
-      content,
-      previewAttachment,
-      gun: !!gun
-    });
-    if (!currentRoomKey || !gun) {
-      console.error("Missing RoomKey or Gun instance", { currentRoomKey, gun: !!gun });
-      return;
-    }
-
-    // Determine payload based on whether we have an attachment or text
     let finalContent = content;
     let finalType = 'text';
-    let finalFileName = undefined;
+    let finalFileName: string | undefined;
 
     if (previewAttachment) {
       finalContent = previewAttachment.content;
       finalType = previewAttachment.type;
       finalFileName = previewAttachment.name;
     } else if (!content || !content.trim()) {
-      return; // Nothing to send
+      return;
+    }
+    if (!currentRoomKey) return;
+
+    if (currentUser.isDemo) {
+      if (!gun) return;
+      const payload = {
+        sender: currentUser.id,
+        text: finalContent,
+        type: finalType,
+        ts: Date.now(),
+        fileName: finalFileName || null
+      };
+      gun.get('startupforge-demo-v1').get('messages').get(currentRoomKey).set(payload);
+    } else {
+      if (!selectedConversation) return;
+      const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+      try {
+        const response = await apiFetch(`${apiUrl}/chat/${encodeURIComponent(String(selectedConversation))}/messages`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-user-id': currentUser.id },
+          body: JSON.stringify({ content: finalContent, type: finalType, fileName: finalFileName })
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || 'Message could not be sent.');
+        const message = result.message;
+        const nextMessage: Message = {
+          id: String(message.id),
+          senderId: String(message.senderId),
+          content: String(message.content ?? ''),
+          timestamp: Number(message.timestamp) || Date.now(),
+          type: String(message.type || 'text'),
+          fileName: message.fileName || undefined
+        };
+        setMessages(previous => previous.some(item => item.id === nextMessage.id) ? previous : [...previous, nextMessage]);
+        const preview = nextMessage.type === 'image' ? 'Image' : nextMessage.type === 'file' ? (nextMessage.fileName || 'File') : nextMessage.content;
+        setConversations(previous => previous.map(item => item.userId === String(selectedConversation)
+          ? { ...item, lastMessage: preview, timestamp: new Date(nextMessage.timestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), unread: false }
+          : item));
+      } catch (error) {
+        window.alert(error instanceof Error ? error.message : 'Message could not be sent.');
+        return;
+      }
     }
 
-    const payload = {
-      sender: currentUser.id,
-      text: finalContent,
-      type: finalType,
-      ts: Date.now(),
-      fileName: finalFileName || null // Gun doesn't like undefined
-    };
-
-    console.log('SENT PAYLOAD', payload);
-    (currentUser.isDemo ? gun.get('startupforge-demo-v1').get('messages') : gun.get('chats')).get(currentRoomKey).set(payload);
     setMessageText('');
     setPreviewAttachment(null);
   };
@@ -840,7 +924,7 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
                   </div>
                 ))}
 
-                <div className="flex items-center gap-1 px-2 py-0.5 bg-white rounded-full border border-emerald-100 shadow-sm" title="End-to-End Encrypted">
+                <div className="flex items-center gap-1 px-2 py-0.5 bg-white rounded-full border border-emerald-100 shadow-sm" title={currentUser.isDemo ? 'Synthetic demo chat.' : 'Available only to connected account holders.'}>
                   <Lock className="w-2.5 h-2.5 text-emerald-600" />
                   <span className="text-[9px] font-bold text-emerald-700 tracking-wide">SECURE</span>
                 </div>
@@ -909,7 +993,7 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
                     <h3 className="text-slate-900 font-bold text-sm leading-tight">{selectedUser.userName}</h3>
                     <div className="flex items-center gap-1">
                       <span className="w-1 h-1 bg-green-500 rounded-full"></span>
-                      <span className="text-slate-400 text-[10px] font-medium">Encrypted</span>
+                      <span className="text-slate-400 text-[10px] font-medium">{currentUser.isDemo ? 'Demo chat' : 'Account-only'}</span>
                     </div>
                   </div>
                 </div>
@@ -934,16 +1018,18 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
                 <div className="justify-self-end flex flex-col items-end gap-2">
                   <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 rounded-full border border-slate-100 group cursor-help hover:border-slate-200 transition-colors">
                     <Shield className="w-4 h-4 text-emerald-500 fill-emerald-50" />
-                    <span className="text-xs font-bold text-slate-600 group-hover:text-emerald-700 transition-colors uppercase tracking-wide">Decentralized Chat</span>
+                    <span className="text-xs font-bold text-slate-600 group-hover:text-emerald-700 transition-colors uppercase tracking-wide">Connected account chat</span>
                   </div>
-                  <button
-                    onClick={requestClearChat}
-                    className="text-xs font-bold flex items-center gap-1.5 text-red-500 hover:text-red-700 hover:bg-red-50 px-3 py-1.5 rounded-full transition-colors"
-                    title="Request to Clear Chat"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                    <span className="hidden sm:inline">Clear Chat</span>
-                  </button>
+
+                    <button
+                      onClick={requestClearChat}
+                      className="text-xs font-bold flex items-center gap-1.5 text-red-500 hover:text-red-700 hover:bg-red-50 px-3 py-1.5 rounded-full transition-colors"
+                      title="Request to Clear Chat"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      <span className="hidden sm:inline">Clear Chat</span>
+                    </button>
+
                 </div>
               </div>
 
@@ -1148,7 +1234,7 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
                 <div className="mt-2 py-1 flex items-center justify-center gap-1.5 select-none opacity-60 hover:opacity-100 transition-opacity">
                   <Lock className="w-2.5 h-2.5 text-slate-400" />
                   <p className="text-[9px] text-slate-400 font-medium tracking-wide">
-                    End-to-End Encrypted via <span className="font-semibold">Decentralized Ledger</span>
+                    Messages are available only to the two connected account holders.
                   </p>
                 </div>
               </div>

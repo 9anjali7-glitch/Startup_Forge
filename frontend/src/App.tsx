@@ -910,44 +910,10 @@ function App() {
       return;
     }
     setAuthToken(token || '');
-    // 1. Init Gun
-    // 1. Init Gun with backend URL
-    // 1. Init Gun with backend URL
-    const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
-    const gunUrl = import.meta.env.VITE_GUN_URL || (apiUrl + '/gun');
-    const gunInstance = Gun([gunUrl]);
-    setGun(gunInstance);
-
-    const user = gunInstance.user();
-    // For auth alias, we stick to the stable ID to ensure continuity even if name display changes
-    const alias = `forge_secure_${id}`;
-    const pass = `pass_${id}_for_startup_forge_2025`;
-
-    // Open the dashboard as soon as the API login succeeds. Gun auth remains
-    // available for messaging, but a slow or unavailable Gun service won't block sign-in.
+    // Real account messaging uses the authenticated API, not predictable Gun credentials.
+    setGun(null);
+    setGunUser(null);
     finishLogin(id, role, name);
-
-    user.auth(alias, pass, (ack: any) => {
-      if (ack.err) {
-        user.create(alias, pass, (reg: any) => {
-          if (reg.err) {
-            if (reg.err.includes("already exists")) {
-              user.auth(alias, pass, () => finishGunLogin(user));
-            } else {
-              console.warn("Gun authentication failed:", reg.err);
-            }
-          } else {
-            user.auth(alias, pass, () => finishGunLogin(user));
-          }
-        });
-      } else {
-        finishGunLogin(user);
-      }
-    });
-
-    function finishGunLogin(user: any) {
-      setGunUser(user);
-    }
 
     function finishLogin(id: string, role: string, name: string) {
       setIsLoggedIn(true);
