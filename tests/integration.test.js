@@ -53,10 +53,10 @@ test('PostgreSQL and Neo4j integration: accounts, roles, connections, chat, inve
   server = spawn(process.execPath, ['backend/server.js'], { cwd: projectRoot, env, stdio: ['ignore', 'pipe', 'pipe'] });
   server.stdout.on('data', chunk => { serverOutput += chunk.toString(); });
   server.stderr.on('data', chunk => { serverOutput += chunk.toString(); });
-  await waitForReady();
   t.after(() => {
     if (server && server.exitCode === null) server.kill('SIGTERM');
   });
+  await waitForReady();
 
   const unique = `${Date.now()}-${process.pid}`;
   async function register(role, prefix, name, organization) {
