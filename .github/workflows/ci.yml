@@ -2,6 +2,8 @@ name: Project checks
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
   push:
     branches: [main]
 
@@ -11,7 +13,39 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://startupforge:startupforge_test@localhost:5432/startupforge_test
+      NEO4J_URI: bolt://localhost:7687
+      NEO4J_USER: neo4j
+      NEO4J_PASSWORD: testpassword123
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: startupforge
+          POSTGRES_PASSWORD: startupforge_test
+          POSTGRES_DB: startupforge_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U startupforge -d startupforge_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      neo4j:
+        image: neo4j:5-community
+        env:
+          NEO4J_AUTH: neo4j/testpassword123
+        ports:
+          - 7474:7474
+          - 7687:7687
+        options: >-
+          --health-cmd "cypher-shell -u neo4j -p testpassword123 'RETURN 1'"
+          --health-interval 10s
+          --health-timeout 10s
+          --health-retries 20
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -21,7 +55,10 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             frontend/package-lock.json
+            backend/package-lock.json
       - run: npm ci
       - run: npm test
+      - run: npm --prefix backend ci
+      - run: npm run test:integration
       - run: npm --prefix frontend ci
       - run: npm --prefix frontend run build
