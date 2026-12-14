@@ -690,7 +690,7 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
       type: 'accept_clear',
       ts: Date.now()
     };
-    (currentUser.isDemo ? gun.get('startupforge-demo-v1').get('messages') : gun.get('chats')).get(currentRoomKey).set(payload);
+    gun.get('startupforge-demo-v1').get('messages').get(currentRoomKey).set(payload);
 
     // 2. Actually Nullify Data (Best Effort)
     gun.get('startupforge-demo-v1').get('messages').get(currentRoomKey).map().once((msg: any, key: string) => {
@@ -898,7 +898,7 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
                   </div>
                 ))}
 
-                <div className="flex items-center gap-1 px-2 py-0.5 bg-white rounded-full border border-emerald-100 shadow-sm" title="Available only to connected account holders.">
+                <div className="flex items-center gap-1 px-2 py-0.5 bg-white rounded-full border border-emerald-100 shadow-sm" title={currentUser.isDemo ? 'Synthetic demo chat.' : 'Available only to connected account holders.'}>
                   <Lock className="w-2.5 h-2.5 text-emerald-600" />
                   <span className="text-[9px] font-bold text-emerald-700 tracking-wide">SECURE</span>
                 </div>
@@ -967,7 +967,7 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
                     <h3 className="text-slate-900 font-bold text-sm leading-tight">{selectedUser.userName}</h3>
                     <div className="flex items-center gap-1">
                       <span className="w-1 h-1 bg-green-500 rounded-full"></span>
-                      <span className="text-slate-400 text-[10px] font-medium">Account-only</span>
+                      <span className="text-slate-400 text-[10px] font-medium">{currentUser.isDemo ? 'Demo chat' : 'Account-only'}</span>
                     </div>
                   </div>
                 </div>
