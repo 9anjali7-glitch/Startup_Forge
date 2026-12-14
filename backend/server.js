@@ -305,11 +305,12 @@ app.get('/api/users/founders', async (req, res) => {
   const session = driver.session();
   try {
     const result = await session.run(`
-      MATCH (f:Company)
-      WITH f.name AS company, collect(f) AS copies
-      WITH company, copies[0] AS f
-      RETURN coalesce(toString(f.id), 'neo4j:' + elementId(f)) as id, coalesce(f.founder, f.name, 'Founder') as name, f.name as headline, 'https://cdn-icons-png.flaticon.com/512/149/149071.png' as avatar
-      LIMIT 50
+MATCH (f:Company)
+      WITH coalesce(f.founder, f.name, 'Founder') AS founderName, f.name AS company, collect(f) AS copies
+      WITH founderName, company, copies[0] AS f
+      RETURN coalesce(toString(f.id), 'neo4j:' + elementId(f)) as id, founderName as name, company as headline, 'https://cdn-icons-png.flaticon.com/512/149/149071.png' as avatar
+      ORDER BY name, headline
+      LIMIT 250
     `);
     const mapped = result.records.map(r => ({
       id: r.get('id'),
@@ -388,11 +389,12 @@ app.get('/api/users/investors', async (req, res) => {
   const session = driver.session();
   try {
     const result = await session.run(`
-      MATCH (i:Investor)
+MATCH (i:Investor)
       WITH i.name AS investor, collect(i) AS copies
       WITH investor, copies[0] AS i
-      RETURN i.id as id, i.name as name, i.firm_name as headline, 'https://cdn-icons-png.flaticon.com/512/147/147144.png' as avatar
-      LIMIT 50
+      RETURN coalesce(toString(i.id), 'neo4j:' + elementId(i)) as id, i.name as name, i.firm_name as headline, 'https://cdn-icons-png.flaticon.com/512/147/147144.png' as avatar
+      ORDER BY name, headline
+      LIMIT 250
     `);
     const mapped = result.records.map(r => ({
       id: r.get('id'),
