@@ -3,7 +3,7 @@ function graphIdLookup(value) {
   if (/^(investor|founder)-/i.test(raw)) return { aliases: [], elementId: '' };
   if (raw.startsWith('neo4j:')) return { aliases: [], elementId: raw.slice('neo4j:'.length) };
   const aliases = new Set(raw ? [raw] : []);
-  if (/^[+-]?\\d+(?:\\.0+)?$/.test(raw)) {
+  if (/^[+-]?\d+(?:\.0+)?$/.test(raw)) {
     const numeric = Number(raw);
     if (Number.isSafeInteger(numeric)) {
       aliases.add(String(numeric));
