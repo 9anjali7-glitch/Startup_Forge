@@ -105,25 +105,30 @@ router.post('/remove-respond', async (req, res) => {
  * Creates an InvestmentReport node with status='INTENT' or similar (just missing data)
  */
 router.post('/report', async (req, res) => {
-    const { connectionId } = req.body;
-    const userId = req.headers['x-user-id']; // Frontend must send this
-
+    const connectionId = String(req.body?.connectionId || '');
+    const userId = String(req.auth?.id || '');
     if (!connectionId || !userId) return res.status(400).json({ error: "Missing info" });
+    if (req.auth?.role !== 'investor') return res.status(403).json({ error: 'Only the investor can start an investment report.' });
 
     const session = driver.session();
     try {
-        // MERGE report node for this user + connection to avoid dupes
-        await session.run(`
-            MERGE (r:InvestmentReport {connectionId: $connectionId, submittedBy: $userId})
-            ON CREATE SET r.created_at = datetime(), r.role = 'unknown' // Role will be updated on confirm
+        const result = await session.run(`
+            MATCH (me:Investor {id: $userId})-[:CONNECTED_TO]-(founder:Company)
+            WITH me, founder, CASE WHEN toString(me.id) <= toString(founder.id)
+                THEN 'conn_' + toString(me.id) + '_' + toString(founder.id)
+                ELSE 'conn_' + toString(founder.id) + '_' + toString(me.id) END AS pairId
+            WHERE pairId = $connectionId
+            MERGE (r:InvestmentReport {connectionId: pairId, submittedBy: $userId})
+            ON CREATE SET r.created_at = datetime(), r.role = 'investor'
+            RETURN r.connectionId AS connectionId
         `, { connectionId, userId });
-
+        if (!result.records.length) return res.status(403).json({ error: 'You can only report an investment for a connected founder.' });
         res.json({ success: true });
     } catch (e) {
         console.error("Inv Report Error:", e);
         res.status(500).json({ error: "Server Error" });
     } finally {
-        session.close();
+        await session.close();
     }
 });
 
@@ -132,59 +137,73 @@ router.post('/report', async (req, res) => {
  * Updates the InvestmentReport node with actual details
  */
 router.post('/confirm', async (req, res) => {
-    const { connectionId, role, data } = req.body;
-    const userId = req.headers['x-user-id'];
-
-    if (!connectionId || !data) return res.status(400).json({ error: "Missing data" });
-
-    // Fallback if userId missing (though it shouldn't be with our fix)
-    const submittedBy = userId || "unknown";
+    const { connectionId, data } = req.body || {};
+    const userId = String(req.auth?.id || '');
+    if (!connectionId || !data || typeof data !== 'object' || Array.isArray(data)) {
+        return res.status(400).json({ error: "Missing data" });
+    }
+    if (!userId || req.auth?.role !== 'investor') {
+        return res.status(403).json({ error: 'Only the investor can submit investment details.' });
+    }
 
     const session = driver.session();
     try {
-        if (req.auth?.role !== 'investor') return res.status(403).json({ error: 'Only the investor can submit investment details.' });
-        // Update the report
+        const membership = await session.run(`
+            MATCH (me:Investor {id: $userId})-[:CONNECTED_TO]-(founder:Company)
+            WITH me, founder, CASE WHEN toString(me.id) <= toString(founder.id)
+                THEN 'conn_' + toString(me.id) + '_' + toString(founder.id)
+                ELSE 'conn_' + toString(founder.id) + '_' + toString(me.id) END AS pairId
+            WHERE pairId = $connectionId
+            RETURN count(*) AS count
+        `, { connectionId: String(connectionId), userId });
+        if (membership.records[0]?.get('count')?.toNumber() === 0) {
+            return res.status(403).json({ error: 'You can only submit investment details for a connected founder.' });
+        }
+
         await session.run(`
             MERGE (r:InvestmentReport {connectionId: $connectionId, submittedBy: $submittedBy})
-            SET r.role = $role,
+            SET r.role = 'investor',
                 r.round = $round,
                 r.year = $year,
                 r.amount = $amount,
                 r.approvalStatus = 'PENDING_FOUNDER',
                 r.updated_at = datetime()
         `, {
-            connectionId,
-            submittedBy,
-            role,
-            round: data.round,
-            year: String(data.year),
-            amount: String(data.amount)
+            connectionId: String(connectionId),
+            submittedBy: userId,
+            round: String(data.round || '').trim().slice(0, 120),
+            year: String(data.year || '').trim().slice(0, 20),
+            amount: String(data.amount || '').trim().slice(0, 80)
         });
 
         res.json({ status: 'PENDING_FOUNDER' });
-
     } catch (e) {
         console.error("Inv Confirm Error:", e);
         res.status(500).json({ error: "Server Error" });
     } finally {
-        session.close();
+        await session.close();
     }
 });
 
 router.post('/respond', async (req, res) => {
     const { connectionId, decision } = req.body || {};
-    const userId = req.headers['x-user-id'];
+    const userId = String(req.auth?.id || '');
     const status = String(decision || '').toUpperCase();
     if (!connectionId || !userId || !['ACCEPTED', 'REJECTED'].includes(status)) return res.status(400).json({ error: 'A valid founder decision is required.' });
     if (req.auth?.role !== 'founder') return res.status(403).json({ error: 'Only the founder can accept or reject this report.' });
     const session = driver.session();
     try {
         const result = await session.run(`
-            MATCH (r:InvestmentReport {connectionId: $connectionId, role: 'investor'})
+            MATCH (me:Company {id: $userId})-[:CONNECTED_TO]-(investor:Investor)
+            WITH me, investor, CASE WHEN toString(me.id) <= toString(investor.id)
+                THEN 'conn_' + toString(me.id) + '_' + toString(investor.id)
+                ELSE 'conn_' + toString(investor.id) + '_' + toString(me.id) END AS pairId
+            WHERE pairId = $connectionId
+            MATCH (r:InvestmentReport {connectionId: pairId, submittedBy: toString(investor.id), role: 'investor'})
             WHERE r.amount IS NOT NULL AND coalesce(r.approvalStatus, 'PENDING_FOUNDER') = 'PENDING_FOUNDER'
             SET r.approvalStatus = $status, r.reviewedBy = $userId, r.reviewedAt = datetime(), r.updated_at = datetime()
             RETURN r.round AS round, r.year AS year, r.amount AS amount, r.approvalStatus AS status
-        `, { connectionId, status, userId });
+        `, { connectionId: String(connectionId), status, userId });
         if (!result.records.length) return res.status(409).json({ error: 'There is no pending investor report to review.' });
         const row = result.records[0];
         res.json({ status: row.get('status'), deal: { round: row.get('round'), year: row.get('year'), amount: row.get('amount') } });
