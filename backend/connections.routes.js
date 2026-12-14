@@ -1,5 +1,6 @@
 const express = require('express');
 const neo4j = require('neo4j-driver');
+const pool = require('./db');
 const router = express.Router();
 require('dotenv').config();
 
@@ -41,9 +42,9 @@ function sameGraphId(left, right) {
 router.post('/request', async (req, res) => {
     const { sender_id, sender_role, receiver_id, receiver_role, message } = req.body;
     const senderName = String(req.auth?.name || req.body?.sender_name || '').trim();
-    const receiverName = String(req.body?.receiver_name || '').trim();
+    let receiverName = String(req.body?.receiver_name || '').trim();
     const senderCompany = String(req.auth?.organization || req.body?.sender_company || req.body?.sender_headline || '').trim();
-    const receiverCompany = String(req.body?.receiver_company || req.body?.receiver_headline || '').trim();
+    let receiverCompany = String(req.body?.receiver_company || req.body?.receiver_headline || '').trim();
     const normalizedSenderRole = String(req.auth?.role || sender_role || '').toLowerCase();
     const normalizedReceiverRole = String(receiver_role || '').toLowerCase();
 
@@ -67,13 +68,75 @@ router.post('/request', async (req, res) => {
         const senderLabel = normalizedSenderRole === 'investor' ? 'Investor' : 'Company';
         const receiverLabel = normalizedReceiverRole === 'investor' ? 'Investor' : 'Company';
         const senderLookup = graphIdLookup(sender_id);
-        const receiverLookup = graphIdLookup(receiver_id);
+        let resolvedReceiverId = String(receiver_id);
+        if (receiverName) {
+            const accountResult = await pool.query(`
+                SELECT user_id, name, organization
+                FROM auth_accounts
+                WHERE role = $1 AND lower(trim(name)) = lower(trim($2))
+                ORDER BY created_at ASC
+                LIMIT 10
+            `, [normalizedReceiverRole, receiverName]);
+            const companyKey = receiverCompany.toLowerCase().replace(/[^a-z0-9]/g, '');
+            const exactOrganizationMatches = accountResult.rows.filter(account =>
+                companyKey && String(account.organization || '').toLowerCase().replace(/[^a-z0-9]/g, '') === companyKey);
+            const account = exactOrganizationMatches.length === 1
+                ? exactOrganizationMatches[0]
+                : accountResult.rows.length === 1 ? accountResult.rows[0] : null;
+            if (account) {
+                resolvedReceiverId = String(account.user_id);
+                receiverName = String(account.name);
+                receiverCompany = String(account.organization);
+            }
+        }
+        const receiverLookup = graphIdLookup(resolvedReceiverId);
         const senderNameMatch = senderLabel === 'Investor'
             ? `toLower(trim(coalesce(s.name, ''))) = toLower($senderName)`
             : `(toLower(trim(coalesce(s.founder, ''))) = toLower($senderName) OR toLower(trim(coalesce(s.name, ''))) = toLower($senderName) OR toLower(trim(coalesce(s.name, ''))) = toLower($senderCompany))`;
         const receiverNameMatch = receiverLabel === 'Investor'
             ? `(toLower(trim(coalesce(r.name, ''))) = toLower($receiverName) OR toLower(trim(coalesce(r.firm_name, ''))) = toLower($receiverCompany))`
             : `(toLower(trim(coalesce(r.founder, ''))) = toLower($receiverName) OR toLower(trim(coalesce(r.name, ''))) = toLower($receiverName) OR toLower(trim(coalesce(r.name, ''))) = toLower($receiverCompany))`;
+
+        // Account sync can be deferred when the graph is unavailable during login.
+        // Recreate the authenticated sender profile here so the request is not
+        // rejected just because that earlier best-effort sync did not complete.
+        if (req.auth?.id) {
+            if (normalizedSenderRole === 'investor') {
+                await session.run(`
+                    MERGE (s:Investor {id: $id})
+                    ON CREATE SET s.name = $name, s.firm_name = $organization,
+                        s.profile_source = 'account registration', s.is_active_investing = true
+                    ON MATCH SET s.name = $name, s.firm_name = $organization
+                `, { id: String(req.auth.id), name: senderName, organization: senderCompany });
+            } else {
+                await session.run(`
+                    MERGE (s:Company {id: $id})
+                    ON CREATE SET s.name = $organization, s.founder = $name,
+                        s.profile_source = 'account registration'
+                    ON MATCH SET s.name = $organization, s.founder = $name
+                `, { id: String(req.auth.id), name: senderName, organization: senderCompany });
+            }
+        }
+
+        // If the selected profile is a registered account, use its account ID
+        // so duplicate directory nodes cannot capture the request instead.
+        if (resolvedReceiverId !== String(receiver_id)) {
+            if (normalizedReceiverRole === 'investor') {
+                await session.run(`
+                    MERGE (r:Investor {id: $id})
+                    ON CREATE SET r.name = $name, r.firm_name = $organization,
+                        r.profile_source = 'account registration', r.is_active_investing = true
+                    ON MATCH SET r.name = $name, r.firm_name = $organization
+                `, { id: resolvedReceiverId, name: receiverName, organization: receiverCompany });
+            } else {
+                await session.run(`
+                    MERGE (r:Company {id: $id})
+                    ON CREATE SET r.name = $organization, r.founder = $name,
+                        r.profile_source = 'account registration'
+                    ON MATCH SET r.name = $organization, r.founder = $name
+                `, { id: resolvedReceiverId, name: receiverName, organization: receiverCompany });
+            }
+        }
 
         // Check if ALREADY connected or pending
         // We use MERGE to ensure idempotency for 'PENDING'
@@ -108,8 +171,22 @@ router.post('/request', async (req, res) => {
         });
 
         if (result.records.length === 0) {
-            // Likely one of the nodes doesn't exist
-            return res.status(404).json({ error: 'User not found in graph' });
+            const receiverCheck = await session.run(`
+                MATCH (r:${receiverLabel})
+                WHERE (toString(r.id) IN $receiverIdAliases OR elementId(r) = $receiverElementId OR ${receiverNameMatch})
+                RETURN count(r) AS count
+            `, {
+                receiverIdAliases: receiverLookup.aliases,
+                receiverElementId: receiverLookup.elementId,
+                receiverName,
+                receiverCompany
+            });
+            const receiverFound = receiverCheck.records[0]?.get('count')?.toNumber() > 0;
+            return res.status(404).json({
+                error: receiverFound
+                    ? 'Your profile could not be matched to an active graph account. Sign out and back in, then try again.'
+                    : `The selected ${normalizedReceiverRole} profile is not available for connections yet. Refresh the profile list and retry.`
+            });
         }
 
         const status = result.records[0].get('status');
@@ -350,6 +427,7 @@ router.get('/removal-requests/incoming', async (req, res) => {
         res.status(500).json({ error: 'Could not load connection removal requests.' });
     } finally { await session.close(); }
 });
+
 router.get('/requests/incoming', async (req, res) => {
     const userId = req.headers['x-user-id'];
     if (!userId) return res.status(400).json({ error: 'Missing x-user-id header' });
