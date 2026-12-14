@@ -259,6 +259,9 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
             }
             const payload = await response.json();
             if (!active) return;
+            const pendingClear = payload.clearRequest?.status === 'PENDING'
+              && String(payload.clearRequest.requestedBy) !== String(currentUser.id);
+            setClearRequestPending(Boolean(pendingClear));
             const incoming = (payload.messages || []).map((message: any) => ({
               id: String(message.id),
               senderId: String(message.senderId),
@@ -657,50 +660,73 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
     setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
   };
 
-  const requestClearChat = () => {
-    if (!currentUser.isDemo) {
-      window.alert('Clear chat is only available for demo conversations right now.');
+  const requestClearChat = async () => {
+    if (!selectedConversation) return;
+    if (currentUser.isDemo) {
+      if (!currentRoomKey || !gun) return;
+      gun.get('startupforge-demo-v1').get('messages').get(currentRoomKey).set({
+        sender: currentUser.id, text: 'REQUEST_CLEAR', type: 'request_clear', ts: Date.now()
+      });
+      window.alert('Clear request sent. Waiting for the other person to accept.');
       return;
     }
-    if (!currentRoomKey || !gun) return;
-    const payload = {
-      sender: currentUser.id,
-      text: "REQUEST_CLEAR",
-      type: 'request_clear',
-      ts: Date.now()
-    };
-    gun.get('startupforge-demo-v1').get('messages').get(currentRoomKey).set(payload);
-    // Optimistically show pending state or just wait? 
-    // Usually only receiver needs to know. 
-    // But we should maybe show "Waiting for confirmation"
-    alert("Clear request sent. Waiting for other user to accept.");
+    const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+    const response = await apiFetch(`${apiUrl}/chat/${encodeURIComponent(String(selectedConversation))}/clear-request`, {
+      method: 'POST',
+      headers: { 'x-user-id': currentUser.id }
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      window.alert(result.error || 'The clear request could not be sent.');
+      return;
+    }
+    window.alert('Clear request sent. Waiting for the other person to accept.');
   };
 
-  const confirmClearChat = () => {
-    if (!currentUser.isDemo) {
+  const confirmClearChat = async () => {
+    if (!selectedConversation) return;
+    if (currentUser.isDemo) {
+      if (!currentRoomKey || !gun) return;
+      const payload = { sender: currentUser.id, text: 'ACCEPT_CLEAR', type: 'accept_clear', ts: Date.now() };
+      gun.get('startupforge-demo-v1').get('messages').get(currentRoomKey).set(payload);
+      gun.get('startupforge-demo-v1').get('messages').get(currentRoomKey).map().once((msg: any, key: string) => {
+        gun.get('startupforge-demo-v1').get('messages').get(currentRoomKey).get(key).put(null);
+      });
       setClearRequestPending(false);
       return;
     }
-    if (!currentRoomKey || !gun) return;
-
-    // 1. Send Accept Message (Trigger for both clients to wipe)
-    const payload = {
-      sender: currentUser.id,
-      text: "ACCEPT_CLEAR",
-      type: 'accept_clear',
-      ts: Date.now()
-    };
-    gun.get('startupforge-demo-v1').get('messages').get(currentRoomKey).set(payload);
-
-    // 2. Actually Nullify Data (Best Effort)
-    gun.get('startupforge-demo-v1').get('messages').get(currentRoomKey).map().once((msg: any, key: string) => {
-      gun.get('startupforge-demo-v1').get('messages').get(currentRoomKey).get(key).put(null);
+    const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+    const response = await apiFetch(`${apiUrl}/chat/${encodeURIComponent(String(selectedConversation))}/clear-respond`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-user-id': currentUser.id },
+      body: JSON.stringify({ decision: 'ACCEPTED' })
     });
-
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      window.alert(result.error || 'The clear decision could not be saved.');
+      return;
+    }
+    setMessages([]);
     setClearRequestPending(false);
   };
 
-  const cancelClearRequest = () => {
+  const cancelClearRequest = async () => {
+    if (currentUser.isDemo) {
+      setClearRequestPending(false);
+      return;
+    }
+    if (!selectedConversation) return;
+    const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+    const response = await apiFetch(`${apiUrl}/chat/${encodeURIComponent(String(selectedConversation))}/clear-respond`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-user-id': currentUser.id },
+      body: JSON.stringify({ decision: 'REJECTED' })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      window.alert(result.error || 'The clear decision could not be saved.');
+      return;
+    }
     setClearRequestPending(false);
   };
 
@@ -994,7 +1020,7 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
                     <Shield className="w-4 h-4 text-emerald-500 fill-emerald-50" />
                     <span className="text-xs font-bold text-slate-600 group-hover:text-emerald-700 transition-colors uppercase tracking-wide">Connected account chat</span>
                   </div>
-                  {currentUser.isDemo && (
+
                     <button
                       onClick={requestClearChat}
                       className="text-xs font-bold flex items-center gap-1.5 text-red-500 hover:text-red-700 hover:bg-red-50 px-3 py-1.5 rounded-full transition-colors"
@@ -1003,7 +1029,7 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
                       <Trash2 className="w-4 h-4" />
                       <span className="hidden sm:inline">Clear Chat</span>
                     </button>
-                  )}
+
                 </div>
               </div>
 
