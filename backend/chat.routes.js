@@ -1,5 +1,6 @@
 const express = require('express');
 const crypto = require('crypto');
+const { normalizeMessagePayload } = require('./messageValidation');
 const { randomUUID } = require('crypto');
 const neo4j = require('neo4j-driver');
 const pool = require('./db');
@@ -136,13 +137,8 @@ router.get('/:targetUserId/messages', conversationId, async (req, res) => {
 });
 
 router.post('/:targetUserId/messages', conversationId, async (req, res) => {
-  const content = typeof req.body?.content === 'string' ? req.body.content : '';
-  const type = String(req.body?.type || 'text');
-  const fileName = typeof req.body?.fileName === 'string' ? req.body.fileName.trim().slice(0, 255) : null;
-  if (!content.trim() || content.length > 2_500_000 || !['text', 'image', 'file'].includes(type)) {
-    return res.status(400).json({ error: 'Message is empty, too large, or has an unsupported type.' });
-  }
-  if (type === 'text' && content.length > 4000) return res.status(400).json({ error: 'Text messages can contain up to 4,000 characters.' });
+  const { content, type, fileName, error: validationError } = normalizeMessagePayload(req.body);
+  if (validationError) return res.status(400).json({ error: validationError });
 
   try {
     const access = await getConversationAccess(req.conversationUserId, req.conversationTargetId, req.auth?.role);
