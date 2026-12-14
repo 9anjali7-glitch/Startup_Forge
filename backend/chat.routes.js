@@ -1,11 +1,11 @@
 const express = require('express');
 const crypto = require('crypto');
+const { randomUUID } = require('crypto');
 const neo4j = require('neo4j-driver');
+const pool = require('./db');
 require('dotenv').config();
 
 const router = express.Router();
-
-// Initialize Driver (Same as server.js/inbox.routes.js)
 const uri = process.env.NEO4J_URI || 'bolt://host.docker.internal:7687';
 const driver = neo4j.driver(
   uri,
@@ -13,67 +13,147 @@ const driver = neo4j.driver(
   uri.startsWith('bolt') ? { encrypted: false } : {}
 );
 
-/**
- * Get/Create Chat Room Key by Target User ID
- * POST /chat
- * Headers: x-user-id
- * Body: { targetUserId }
- * 
- * New Logic (Neo4j):
- * 1. Check if users are connected in the graph.
- * 2. If yes, deterministically generate a room key based on their IDs.
- *    - sha256(sort(id1, id2).join('_'))
- * 3. Return key.
- * 
- * Note: We no longer store "chat_rooms" in Postgres. 
- * The room existence is purely virtual based on the connection relationship.
- */
-router.post('/', async (req, res) => {
-  const userId = req.headers['x-user-id'];
-  const { targetUserId } = req.body;
-
-  if (!userId || !targetUserId) {
-    return res.status(400).json({ error: 'Missing x-user-id or targetUserId' });
+let messageSchemaPromise;
+function ensureMessageSchema() {
+  if (!messageSchemaPromise) {
+    messageSchemaPromise = pool.query(`
+      CREATE TABLE IF NOT EXISTS direct_messages (
+        id UUID PRIMARY KEY,
+        connection_id TEXT NOT NULL,
+        sender_id TEXT NOT NULL,
+        content TEXT NOT NULL,
+        message_type TEXT NOT NULL DEFAULT 'text'
+          CHECK (message_type IN ('text', 'image', 'file')),
+        file_name TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS direct_messages_conversation_idx
+        ON direct_messages (connection_id, created_at DESC, id DESC);
+    `).catch(error => {
+      messageSchemaPromise = null;
+      throw error;
+    });
   }
+  return messageSchemaPromise;
+}
 
+async function getConversationAccess(userId, targetUserId, userRole) {
+  if (!userId || !targetUserId || userId === targetUserId || !['founder', 'investor'].includes(userRole)) return null;
+  const accounts = await pool.query(
+    'SELECT user_id, role FROM auth_accounts WHERE user_id = ANY($1::text[])',
+    [[userId, targetUserId]]
+  );
+  if (accounts.rows.length !== 2) return null;
+  const target = accounts.rows.find(account => String(account.user_id) === targetUserId);
+  const expectedSenderRole = userRole;
+  const sender = accounts.rows.find(account => String(account.user_id) === userId);
+  if (!sender || !target || sender.role !== expectedSenderRole) return null;
+
+  const senderLabel = sender.role === 'investor' ? 'Investor' : 'Company';
+  const targetLabel = target.role === 'investor' ? 'Investor' : 'Company';
   const session = driver.session();
   try {
-    // 1. Verify Connection exists in Neo4j
-    const query = `
-      MATCH (u1 {id: $userId})-[r:CONNECTED_TO]-(u2 {id: $targetUserId})
-      RETURN count(r) > 0 as isConnected
-    `;
-
-    const result = await session.run(query, {
-      userId: String(userId),
-      targetUserId: String(targetUserId)
-    });
-
-    const isConnected = result.records[0].get('isConnected');
-
-    if (!isConnected) {
-      return res.status(403).json({ error: 'Users are not connected' });
-    }
-
-    // 2. Generate Deterministic Room Key
-    // Sort IDs to ensure same key regardless of who initiates
-    const ids = [String(userId), String(targetUserId)].sort();
-    const roomKey = crypto
-      .createHash('sha256')
-      .update(`chat:${ids[0]}_${ids[1]}`)
-      .digest('hex');
-
-    // Return room key
-    res.json({
-      roomKey,
-      connectionId: `conn_${ids[0]}_${ids[1]}`
-    });
-
-  } catch (err) {
-    console.error("Chat Init Error (Neo4j):", err);
-    res.status(500).json({ error: 'Server error' });
+    const result = await session.run(`
+      MATCH (sender:${senderLabel} {id: $userId})-[:CONNECTED_TO]-(target:${targetLabel} {id: $targetUserId})
+      RETURN count(*) > 0 AS isConnected
+    `, { userId, targetUserId });
+    if (!result.records[0]?.get('isConnected')) return null;
   } finally {
-    session.close();
+    await session.close();
+  }
+
+  const ids = [userId, targetUserId].sort();
+  const roomKey = crypto.createHash('sha256').update(`chat:${ids[0]}_${ids[1]}`).digest('hex');
+  return { connectionId: `conn_${ids[0]}_${ids[1]}`, roomKey };
+}
+
+function conversationId(req, res, next) {
+  const userId = String(req.auth?.id || req.get('x-user-id') || '');
+  const targetUserId = String(req.params.targetUserId || '').trim();
+  if (!userId || !targetUserId || targetUserId.length > 160) {
+    return res.status(400).json({ error: 'A valid connected account is required.' });
+  }
+  req.conversationUserId = userId;
+  req.conversationTargetId = targetUserId;
+  next();
+}
+
+router.post('/', async (req, res) => {
+  const userId = String(req.auth?.id || req.get('x-user-id') || '');
+  const targetUserId = String(req.body?.targetUserId || '').trim();
+  if (!userId || !targetUserId) return res.status(400).json({ error: 'Missing x-user-id or targetUserId' });
+  try {
+    const access = await getConversationAccess(userId, targetUserId, req.auth?.role);
+    if (!access) return res.status(403).json({ error: 'Chat is available only between connected registered accounts.' });
+    return res.json(access);
+  } catch (error) {
+    console.error('Chat authorization failed:', error.message);
+    return res.status(503).json({ error: 'Chat is temporarily unavailable.' });
+  }
+});
+
+router.get('/:targetUserId/messages', conversationId, async (req, res) => {
+  try {
+    const access = await getConversationAccess(req.conversationUserId, req.conversationTargetId, req.auth?.role);
+    if (!access) return res.status(403).json({ error: 'Chat is available only between connected registered accounts.' });
+    await ensureMessageSchema();
+    const result = await pool.query(`
+      SELECT id, sender_id, content, message_type, file_name,
+        FLOOR(EXTRACT(EPOCH FROM created_at) * 1000)::bigint AS timestamp
+      FROM (
+        SELECT id, sender_id, content, message_type, file_name, created_at
+        FROM direct_messages
+        WHERE connection_id = $1
+        ORDER BY created_at DESC, id DESC
+        LIMIT 500
+      ) recent
+      ORDER BY created_at ASC, id ASC
+    `, [access.connectionId]);
+    return res.json({ messages: result.rows.map(row => ({
+      id: String(row.id),
+      senderId: String(row.sender_id),
+      content: row.content,
+      type: row.message_type,
+      fileName: row.file_name,
+      timestamp: Number(row.timestamp),
+    })) });
+  } catch (error) {
+    console.error('Chat history fetch failed:', error.message);
+    return res.status(503).json({ error: 'Messages are temporarily unavailable.' });
+  }
+});
+
+router.post('/:targetUserId/messages', conversationId, async (req, res) => {
+  const content = typeof req.body?.content === 'string' ? req.body.content : '';
+  const type = String(req.body?.type || 'text');
+  const fileName = typeof req.body?.fileName === 'string' ? req.body.fileName.trim().slice(0, 255) : null;
+  if (!content.trim() || content.length > 2_500_000 || !['text', 'image', 'file'].includes(type)) {
+    return res.status(400).json({ error: 'Message is empty, too large, or has an unsupported type.' });
+  }
+  if (type === 'text' && content.length > 4000) return res.status(400).json({ error: 'Text messages can contain up to 4,000 characters.' });
+
+  try {
+    const access = await getConversationAccess(req.conversationUserId, req.conversationTargetId, req.auth?.role);
+    if (!access) return res.status(403).json({ error: 'Chat is available only between connected registered accounts.' });
+    await ensureMessageSchema();
+    const result = await pool.query(`
+      INSERT INTO direct_messages (id, connection_id, sender_id, content, message_type, file_name)
+      VALUES ($1, $2, $3, $4, $5, $6)
+      RETURNING id, sender_id, content, message_type, file_name,
+        FLOOR(EXTRACT(EPOCH FROM created_at) * 1000)::bigint AS timestamp
+    `, [randomUUID(), access.connectionId, req.conversationUserId, content, type, fileName]);
+    const row = result.rows[0];
+    return res.status(201).json({ message: {
+      id: String(row.id),
+      senderId: String(row.sender_id),
+      content: row.content,
+      type: row.message_type,
+      fileName: row.file_name,
+      timestamp: Number(row.timestamp),
+    } });
+  } catch (error) {
+    console.error('Chat message send failed:', error.message);
+    return res.status(503).json({ error: 'Message could not be sent right now.' });
   }
 });
 
