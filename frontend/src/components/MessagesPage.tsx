@@ -436,7 +436,7 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
       if (!res.ok) throw new Error(data.error || 'Could not record your decision.');
       setIncomingRemovalRequests(previous => previous.filter(item => item.requestId !== request.requestId));
       if (decision === 'ACCEPTED') {
-        setConnectionRemoval({ status: 'ACCEPTED' });
+        if (request.requesterId && String(selectedConversation) === request.requesterId) setConnectionRemoval({ status: 'ACCEPTED' });
         if (request.requesterId) {
           setConversations(previous => previous.filter(conversation => conversation.userId !== request.requesterId));
           if (String(selectedConversation) === request.requesterId) setSelectedConversation(null);
