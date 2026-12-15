@@ -18,6 +18,7 @@ import {
 import { MobileChatOverlay } from './common/MobileChatOverlay';
 import { SearchResultsDropdown } from './SearchResultsDropdown';
 import { apiFetch } from '../apiFetch';
+import { startAlertFeedRequests } from '../alertsFeed.mjs';
 import { alertReadKey, investmentAlertId, saveReadIds, useUnreadBadges } from '../useUnreadBadges';
 
 type NotificationsPageProps = {
@@ -146,19 +147,10 @@ export function NotificationsPage({ currentUser, demoConnectionRequests = [], de
                     return;
                 }
                 const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
-                const headers = { 'x-user-id': currentUser.id };
-                // Start the independent investment feed now, but do not make
-                // connection alerts wait for its response.
-                const updatesPromise = apiFetch(`${apiUrl}/api/investments/updates`, { headers, signal: controller.signal }).catch(error => error);
-                const [res, requestsRes] = await Promise.all([
-                    apiFetch(`${apiUrl}/connections/notifications`, { headers, signal: controller.signal }),
-                    apiFetch(`${apiUrl}/connections/requests/incoming`, { headers, signal: controller.signal })
-                ]);
-                if (!res.ok) throw new Error(`Alerts returned HTTP ${res.status}`);
-                const data = await res.json();
-                if (!Array.isArray(data)) throw new Error('Alerts response was invalid');
-                const requests = requestsRes.ok ? await requestsRes.json() : [];
-                if (!Array.isArray(requests)) throw new Error('Connection request feed was invalid');
+                const { connectionNotificationsPromise, investmentUpdatesPromise: updatesPromise } = startAlertFeedRequests(
+                    apiUrl, currentUser.id, controller.signal, apiFetch
+                );
+                const { accepted: data, requests } = await connectionNotificationsPromise;
                 const acceptedNotifs = data.map((n: any) => ({
                     id: `conn-${n.id}`,
                     type: 'connection',

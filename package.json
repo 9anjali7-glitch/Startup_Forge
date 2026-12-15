@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "build": "npm --prefix frontend install --include=dev --no-audit --no-fund && npm --prefix frontend run build",
-    "test": "npm run check:backend && node --test tests/identity.test.js tests/message-validation.test.js tests/security-contract.test.js",
+    "test": "npm run check:backend && node --test tests/identity.test.js tests/message-validation.test.js tests/security-contract.test.js tests/alerts-feed.test.mjs",
     "check:backend": "node scripts/check-backend-syntax.js",
     "test:integration": "node --test tests/integration.test.js"
   },
