@@ -149,7 +149,7 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
   }, [currentUser.id, currentUser.isDemo, demoConnections]);
 
   useEffect(() => {
-    if (targetUserId && (!currentUser.isDemo || conversations.some(conversation => conversation.userId === targetUserId))) {
+    if (targetUserId && conversations.some(conversation => conversation.userId === targetUserId)) {
       setSelectedConversation(targetUserId);
       saveSeenConversation(String(currentUser.id), String(targetUserId));
     }
