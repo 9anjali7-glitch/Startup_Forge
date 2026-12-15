@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { apiFetch, setAuthToken, getAuthToken } from '../apiFetch';
+import { apiFetch, setAuthToken, getAuthToken, warmBackend } from '../apiFetch';
 import {
     ArrowRight,
     CheckCircle2,
@@ -23,6 +23,8 @@ export const LandingPage = ({ onLogin }: LandingPageProps) => {
     const [error, setError] = useState('');
     const nameInputRef = useRef<HTMLInputElement>(null);
     const focusLogin = () => { nameInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }); nameInputRef.current?.focus({ preventScroll: true }); };
+
+    useEffect(() => { warmBackend(); }, []);
 
     useEffect(() => {
         const verificationToken = new URLSearchParams(window.location.search).get('verifyEmail');
@@ -262,5 +264,6 @@ export const LandingPage = ({ onLogin }: LandingPageProps) => {
         </div>
     );
 };
+
 
 
