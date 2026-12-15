@@ -285,7 +285,9 @@ router.get('/connected', async (req, res) => {
 router.post('/remove-request', async (req, res) => {
     const userId = String(req.auth?.id || req.get('x-user-id') || '');
     const connectionId = String(req.body?.connectionId || '');
-    if (!userId || !connectionId) return res.status(400).json({ error: 'A connected profile is required.' });
+    const targetUserId = String(req.body?.targetUserId || '');
+    const targetLookup = graphIdLookup(targetUserId);
+    if (!userId || (!connectionId && !targetUserId)) return res.status(400).json({ error: 'A connected profile is required.' });
     const session = driver.session();
     try {
         const result = await session.run(`
@@ -295,7 +297,8 @@ router.post('/remove-request', async (req, res) => {
                 CASE WHEN toString(me.id) <= toString(other.id)
                     THEN 'conn_' + toString(me.id) + '_' + toString(other.id)
                     ELSE 'conn_' + toString(other.id) + '_' + toString(me.id) END AS pairId
-            WHERE pairId = $connectionId
+            WHERE ($targetUserId <> '' AND (toString(other.id) IN $targetUserAliases OR elementId(other) = $targetElementId))
+               OR ($targetUserId = '' AND pairId = $connectionId)
             WITH me, other,
                 CASE WHEN toString(me.id) <= toString(other.id) THEN me ELSE other END AS nodeA,
                 CASE WHEN toString(me.id) <= toString(other.id) THEN other ELSE me END AS nodeB
@@ -305,7 +308,7 @@ router.post('/remove-request', async (req, res) => {
                 r.requestedBy = CASE WHEN r.status = 'REJECTED' THEN $userId ELSE r.requestedBy END,
                 r.requestedAt = CASE WHEN r.status = 'REJECTED' THEN datetime() ELSE r.requestedAt END
             RETURN r.status AS status
-        `, { userId, connectionId, ...graphIdLookup(userId) });
+        `, { userId, connectionId, targetUserId, targetUserAliases: targetLookup.aliases, targetElementId: targetLookup.elementId, ...graphIdLookup(userId) });
         if (!result.records.length) return res.status(404).json({ error: 'This profile is not an active connection.' });
         const status = result.records[0].get('status');
         if (status === 'ACCEPTED') return res.status(409).json({ error: 'This connection has already been removed.' });
