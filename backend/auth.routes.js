@@ -62,6 +62,15 @@ function ensureAuthSchema() {
   return schemaPromise;
 }
 
+// Prepare auth tables as the process starts so the first user does not pay
+// the one-time schema setup cost. Login still awaits this promise and retries
+// if the database was unavailable during startup.
+setImmediate(() => {
+  ensureAuthSchema().catch(error => {
+    console.error('Auth schema startup warm-up failed:', error.message);
+  });
+});
+
 const tokenDigest = token => createHash('sha256').update(token).digest('hex');
 async function makePasswordHash(password) {
   const salt = randomBytes(16);
@@ -373,4 +382,5 @@ router.get('/me', async (req, res) => {
 });
 
 module.exports = { router, authenticateToken };
+
 

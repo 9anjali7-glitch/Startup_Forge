@@ -1,4 +1,19 @@
 const TOKEN_KEY = 'startupforge:auth-token';
+let backendWarmup: Promise<void> | null = null;
+
+// Wake the API while the landing page is being read so the first sign-in
+// request does not also pay the hosting provider's idle-start delay.
+export function warmBackend() {
+  if (!import.meta.env.PROD || backendWarmup) return;
+  const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+  backendWarmup = fetch(`${apiUrl}/live`, {
+    cache: 'no-store',
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(20_000),
+  }).then(() => undefined).catch(() => undefined).finally(() => {
+    backendWarmup = null;
+  });
+}
 
 export function getAuthToken() {
   try { return window.sessionStorage.getItem(TOKEN_KEY) || ''; }
@@ -22,3 +37,4 @@ export function apiFetch(input: RequestInfo | URL, init: RequestInit = {}) {
   } catch { /* Leave malformed or non-HTTP requests to fetch for its normal error. */ }
   return fetch(input, { ...init, headers });
 }
+
