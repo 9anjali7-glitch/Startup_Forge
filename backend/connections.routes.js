@@ -289,7 +289,8 @@ router.post('/remove-request', async (req, res) => {
     const session = driver.session();
     try {
         const result = await session.run(`
-            MATCH (me {id: $userId})-[:CONNECTED_TO]-(other)
+            MATCH (me)-[:CONNECTED_TO]-(other)
+            WHERE toString(me.id) IN $userIdAliases OR elementId(me) = $userElementId
             WITH me, other,
                 CASE WHEN toString(me.id) <= toString(other.id)
                     THEN 'conn_' + toString(me.id) + '_' + toString(other.id)
@@ -304,7 +305,7 @@ router.post('/remove-request', async (req, res) => {
                 r.requestedBy = CASE WHEN r.status = 'REJECTED' THEN $userId ELSE r.requestedBy END,
                 r.requestedAt = CASE WHEN r.status = 'REJECTED' THEN datetime() ELSE r.requestedAt END
             RETURN r.status AS status
-        `, { userId, connectionId });
+        `, { userId, connectionId, ...graphIdLookup(userId) });
         if (!result.records.length) return res.status(404).json({ error: 'This profile is not an active connection.' });
         const status = result.records[0].get('status');
         if (status === 'ACCEPTED') return res.status(409).json({ error: 'This connection has already been removed.' });
@@ -322,7 +323,8 @@ router.get('/remove-status/:connectionId', async (req, res) => {
     const session = driver.session();
     try {
         const result = await session.run(`
-            MATCH (me {id: $userId})-[r:CONNECTION_REMOVAL_REQUEST]-(other)
+            MATCH (me)-[r:CONNECTION_REMOVAL_REQUEST]-(other)
+            WHERE toString(me.id) IN $userIdAliases OR elementId(me) = $userElementId
             WITH me, other, r,
                 CASE WHEN toString(me.id) <= toString(other.id)
                     THEN 'conn_' + toString(me.id) + '_' + toString(other.id)
@@ -330,7 +332,7 @@ router.get('/remove-status/:connectionId', async (req, res) => {
             WHERE pairId = $connectionId
             RETURN r.status AS status, r.requestedBy AS requestedBy, elementId(r) AS requestId
             ORDER BY r.requestedAt DESC LIMIT 1
-        `, { userId, connectionId });
+        `, { userId, connectionId, ...graphIdLookup(userId) });
         if (!result.records.length) return res.json({ status: 'NONE' });
         const row = result.records[0];
         res.json({ status: row.get('status'), requestedBy: row.get('requestedBy'), requestId: row.get('requestId') });

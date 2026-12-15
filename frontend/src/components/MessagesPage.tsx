@@ -127,7 +127,7 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
   const [investmentId, setInvestmentId] = useState('');
   const [investmentRemoval, setInvestmentRemoval] = useState<{ status: string; requestedBy?: string; investmentId?: string }>({ status: 'NONE' });
   const [connectionRemoval, setConnectionRemoval] = useState<{ status: string; requestedBy?: string; requestId?: string }>({ status: 'NONE' });
-  const [incomingRemovalRequests, setIncomingRemovalRequests] = useState<Array<{ requestId: string; requesterName: string; requesterHeadline?: string }>>([]);
+  const [incomingRemovalRequests, setIncomingRemovalRequests] = useState<Array<{ requestId: string; requesterId?: string; requesterName: string; requesterHeadline?: string }>>([]);
   const [invFormData, setInvFormData] = useState({ round: 'Seed', year: new Date().getFullYear().toString(), amount: '' });
   const [submissionFeedback, setSubmissionFeedback] = useState<string | null>(null);
   const [isAiComposerOpen, setIsAiComposerOpen] = useState(false);
@@ -390,13 +390,20 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
         const res = await apiFetch(url, { headers: { 'x-user-id': currentUser.id } });
         if (!res.ok) return;
         const data = await res.json();
-        if (!cancelled) setConnectionRemoval(data);
+        if (!cancelled) {
+          setConnectionRemoval(data);
+          if (data.status === 'ACCEPTED') {
+            setConversations(previous => previous.filter(conversation => conversation.userId !== String(selectedConversation)));
+            setSelectedConversation(null);
+            window.dispatchEvent(new Event('startupforge:connection-removed'));
+          }
+        }
       } catch (error) { console.error('Connection removal status failed:', error); }
     };
     void checkStatus();
     const interval = setInterval(checkStatus, 5000);
     return () => { cancelled = true; clearInterval(interval); };
-  }, [currentConnectionId, currentUser.id, currentUser.isDemo]);
+  }, [currentConnectionId, currentUser.id, currentUser.isDemo, selectedConversation]);
 
   useEffect(() => {
     let cancelled = false;
@@ -417,7 +424,7 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
     return () => { cancelled = true; clearInterval(interval); };
   }, [currentUser.id, currentUser.isDemo]);
 
-  const respondToIncomingConnectionRemoval = async (request: { requestId: string }, decision: 'ACCEPTED' | 'REJECTED') => {
+  const respondToIncomingConnectionRemoval = async (request: { requestId: string; requesterId?: string }, decision: 'ACCEPTED' | 'REJECTED') => {
     try {
       const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
       const url = currentUser.isDemo
@@ -428,7 +435,14 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Could not record your decision.');
       setIncomingRemovalRequests(previous => previous.filter(item => item.requestId !== request.requestId));
-      if (decision === 'ACCEPTED') setConnectionRemoval({ status: 'ACCEPTED' });
+      if (decision === 'ACCEPTED') {
+        if (request.requesterId && String(selectedConversation) === request.requesterId) setConnectionRemoval({ status: 'ACCEPTED' });
+        if (request.requesterId) {
+          setConversations(previous => previous.filter(conversation => conversation.userId !== request.requesterId));
+          if (String(selectedConversation) === request.requesterId) setSelectedConversation(null);
+        }
+        window.dispatchEvent(new Event('startupforge:connection-removed'));
+      }
     } catch (error) { window.alert(error instanceof Error ? error.message : 'Could not record your decision.'); }
   };
 
@@ -467,7 +481,14 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
       const res = await apiFetch(`${apiUrl}${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-user-id': currentUser.id }, body: JSON.stringify(body) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Could not record your decision.');
-      if (kind === 'connection') setConnectionRemoval({ status: data.status || 'NONE', requestedBy: connectionRemoval.requestedBy });
+      if (kind === 'connection') {
+        setConnectionRemoval({ status: data.status || 'NONE', requestedBy: connectionRemoval.requestedBy });
+        if (decision === 'ACCEPTED') {
+          setConversations(previous => previous.filter(conversation => conversation.userId !== String(selectedConversation)));
+          setSelectedConversation(null);
+          window.dispatchEvent(new Event('startupforge:connection-removed'));
+        }
+      }
       else setInvestmentRemoval({ status: data.removalStatus || 'NONE', requestedBy: investmentRemoval.requestedBy, investmentId: investmentRemoval.investmentId || investmentId });
     } catch (error) { window.alert(error instanceof Error ? error.message : 'Could not record your decision.'); }
   };
@@ -1065,7 +1086,7 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
                   {connectionRemoval.requestedBy !== currentUser.id && <div className="flex gap-2"><button onClick={() => respondToRemoval('connection', 'REJECTED')} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold">Keep connection</button><button onClick={() => respondToRemoval('connection', 'ACCEPTED')} className="rounded-lg bg-red-600 px-3 py-2 text-xs font-bold text-white">Agree to remove</button></div>}
                 </div>
               )}
-              {connectionRemoval.status === 'ACCEPTED' && <div className="bg-slate-100 border-b border-slate-200 px-4 py-3 text-sm font-semibold text-slate-700">Both people agreed to remove this connection. The connection record is retained for history.</div>}
+              {connectionRemoval.status === 'ACCEPTED' && <div className="bg-slate-100 border-b border-slate-200 px-4 py-3 text-sm font-semibold text-slate-700">You both agreed to disconnect. The connection is closed, and existing messages are kept.</div>}
               <div className="border-b border-slate-200 bg-white px-4 py-4">
                 {(() => {
                   const stageOrder = FUNDING_STAGES.map(stage => stage.name);
@@ -1092,7 +1113,7 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
                 })()}
               </div>
               {connectionRemoval.status !== 'ACCEPTED' && connectionRemoval.status !== 'PENDING' && (
-                <div className="px-4 py-2 bg-slate-50 border-b border-slate-100 flex justify-end"><button onClick={() => void requestRemoval('connection')} className="text-xs font-bold text-slate-500 hover:text-red-700">Request connection removal</button></div>
+                <div className="px-4 py-2 bg-slate-50 border-b border-slate-100 flex justify-end"><button onClick={() => void requestRemoval('connection')} className="text-xs font-bold text-slate-500 hover:text-red-700">Request to disconnect</button></div>
               )}
 
               {/* NEW: Persistent Notification Bar */}

@@ -254,6 +254,7 @@ router.get('/:userId/removal-incoming', async (req, res) => {
         AND (sender_id = $1 OR receiver_id = $1) ORDER BY created_at DESC`, [userId]);
     res.json(result.rows.map(row => ({
       requestId: row.id,
+      requesterId: row.sender_id === row.removal_requested_by ? row.sender_id : row.receiver_id,
       requesterName: row.sender_id === row.removal_requested_by ? row.sender_name : row.receiver_name,
       requesterHeadline: row.sender_id === row.removal_requested_by ? row.sender_headline : row.receiver_headline,
     })));
