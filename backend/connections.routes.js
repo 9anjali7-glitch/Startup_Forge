@@ -287,6 +287,7 @@ router.post('/remove-request', async (req, res) => {
     const connectionId = String(req.body?.connectionId || '');
     const targetUserId = String(req.body?.targetUserId || '');
     const targetLookup = graphIdLookup(targetUserId);
+    const userLookup = graphIdLookup(userId);
     if (!userId || (!connectionId && !targetUserId)) return res.status(400).json({ error: 'A connected profile is required.' });
     const session = driver.session();
     try {
@@ -308,7 +309,7 @@ router.post('/remove-request', async (req, res) => {
                 r.requestedBy = CASE WHEN r.status = 'REJECTED' THEN $userId ELSE r.requestedBy END,
                 r.requestedAt = CASE WHEN r.status = 'REJECTED' THEN datetime() ELSE r.requestedAt END
             RETURN r.status AS status
-        `, { userId, connectionId, targetUserId, targetUserAliases: targetLookup.aliases, targetElementId: targetLookup.elementId, ...graphIdLookup(userId) });
+        `, { userId, connectionId, targetUserId, targetUserAliases: targetLookup.aliases, targetElementId: targetLookup.elementId, userIdAliases: userLookup.aliases, userElementId: userLookup.elementId });
         if (!result.records.length) return res.status(404).json({ error: 'This profile is not an active connection.' });
         const status = result.records[0].get('status');
         if (status === 'ACCEPTED') return res.status(409).json({ error: 'This connection has already been removed.' });
