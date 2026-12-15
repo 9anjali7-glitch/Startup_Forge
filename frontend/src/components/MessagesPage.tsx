@@ -64,6 +64,15 @@ interface Conversation {
   roomKey?: string;
 }
 
+type InvestmentReport = { investmentId: string; round: string; year: string; amount: string; status: string; removalStatus?: string; removalRequestedBy?: string; submittedBy?: string; updatedAt?: string };
+const FUNDING_STAGES = [
+  { name: 'Pre-seed', help: 'Early money to shape the idea, research the problem, or build a first prototype.' },
+  { name: 'Seed', help: 'Money to build the first product and find early customers.' },
+  { name: 'Series A', help: 'Money for a startup that has early traction and is working to grow its business model.' },
+  { name: 'Series B', help: 'Money to grow a business that has shown it can work, such as hiring or reaching more customers.' },
+  { name: 'Series C+', help: 'Later funding to expand into new markets, products, or larger operations.' },
+];
+
 // --- Sub-components for Header ---
 const ActionItem = ({ icon, label, onClick, badge, active }: { icon: any, label: string, onClick: () => void, badge?: boolean, active?: boolean }) => (
   <button
@@ -114,7 +123,9 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
   // Investment Flow State
   const [showInvModal, setShowInvModal] = useState(false);
   const [invStatus, setInvStatus] = useState<'NONE' | 'REPORTED' | 'PENDING_FOUNDER' | 'ACCEPTED' | 'REJECTED' | 'REMOVED'>('NONE');
-  const [investmentRemoval, setInvestmentRemoval] = useState<{ status: string; requestedBy?: string }>({ status: 'NONE' });
+  const [investmentReports, setInvestmentReports] = useState<InvestmentReport[]>([]);
+  const [investmentId, setInvestmentId] = useState('');
+  const [investmentRemoval, setInvestmentRemoval] = useState<{ status: string; requestedBy?: string; investmentId?: string }>({ status: 'NONE' });
   const [connectionRemoval, setConnectionRemoval] = useState<{ status: string; requestedBy?: string; requestId?: string }>({ status: 'NONE' });
   const [incomingRemovalRequests, setIncomingRemovalRequests] = useState<Array<{ requestId: string; requesterName: string; requesterHeadline?: string }>>([]);
   const [invFormData, setInvFormData] = useState({ round: 'Seed', year: new Date().getFullYear().toString(), amount: '' });
@@ -350,8 +361,14 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
         if (cancelled) return;
 
         setInvStatus(data.status || 'NONE');
-        setInvestmentRemoval({ status: data.removalStatus || 'NONE', requestedBy: data.removalRequestedBy });
-        if (data.deal) setInvFormData({ round: String(data.deal.round), year: String(data.deal.year), amount: String(data.deal.amount) });
+        const reports: InvestmentReport[] = Array.isArray(data.reports) ? data.reports : [];
+        setInvestmentReports(reports);
+        const current = reports.find(report => report.status === 'PENDING_FOUNDER') || reports[0];
+        setInvestmentRemoval({ status: current?.removalStatus || data.removalStatus || 'NONE', requestedBy: current?.removalRequestedBy || data.removalRequestedBy, investmentId: current?.investmentId || data.investmentId });
+        if (current) {
+          setInvestmentId(current.investmentId);
+          setInvFormData({ round: String(current.round || 'Seed'), year: String(current.year || new Date().getFullYear()), amount: String(current.amount || '') });
+        } else if (data.deal) setInvFormData({ round: String(data.deal.round), year: String(data.deal.year), amount: String(data.deal.amount) });
       } catch (e) { if (!cancelled) console.error(e); }
       finally { checking = false; }
     };
@@ -429,13 +446,15 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
       } else {
         const route = kind === 'connection' ? '/connections' : (currentUser.isDemo ? '/api/demo-investments' : '/api/investments');
         url = `${apiUrl}${route}/${kind === 'connection' ? 'remove-request' : 'remove-request'}`;
-        body = { connectionId: currentConnectionId };
+        body = kind === 'investment'
+          ? { connectionId: currentConnectionId, investmentId: investmentRemoval.investmentId || investmentId }
+          : { connectionId: currentConnectionId };
       }
       const res = await apiFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-user-id': currentUser.id }, body: JSON.stringify(body) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Could not request removal.');
       if (kind === 'connection') setConnectionRemoval({ status: data.status || 'PENDING', requestedBy: currentUser.id });
-      else setInvestmentRemoval({ status: data.removalStatus || 'PENDING', requestedBy: currentUser.id });
+      else setInvestmentRemoval({ status: data.removalStatus || 'PENDING', requestedBy: currentUser.id, investmentId: investmentRemoval.investmentId || investmentId });
     } catch (error) { window.alert(error instanceof Error ? error.message : 'Could not request removal.'); }
   };
 
@@ -444,12 +463,12 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
     try {
       const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
       const route = kind === 'connection' ? (currentUser.isDemo ? `/api/demo-connections/${encodeURIComponent(currentConnectionId)}/remove-respond` : '/connections/remove-respond') : (currentUser.isDemo ? '/api/demo-investments/remove-respond' : '/api/investments/remove-respond');
-      const body = kind === 'connection' && currentUser.isDemo ? { userId: currentUser.id, decision } : kind === 'connection' ? { requestId: connectionRemoval.requestId, decision } : { connectionId: currentConnectionId, decision };
+      const body = kind === 'connection' && currentUser.isDemo ? { userId: currentUser.id, decision } : kind === 'connection' ? { requestId: connectionRemoval.requestId, decision } : { connectionId: currentConnectionId, investmentId: investmentRemoval.investmentId || investmentId, decision };
       const res = await apiFetch(`${apiUrl}${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-user-id': currentUser.id }, body: JSON.stringify(body) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Could not record your decision.');
       if (kind === 'connection') setConnectionRemoval({ status: data.status || 'NONE', requestedBy: connectionRemoval.requestedBy });
-      else setInvestmentRemoval({ status: data.removalStatus || 'NONE', requestedBy: investmentRemoval.requestedBy });
+      else setInvestmentRemoval({ status: data.removalStatus || 'NONE', requestedBy: investmentRemoval.requestedBy, investmentId: investmentRemoval.investmentId || investmentId });
     } catch (error) { window.alert(error instanceof Error ? error.message : 'Could not record your decision.'); }
   };
 
@@ -573,7 +592,12 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
       return;
     }
     setSubmissionFeedback(null);
-    setInvStatus('REPORTED');
+    if (investmentReports.some(report => report.status === 'PENDING_FOUNDER')) {
+      window.alert('The founder needs to review the current stage before you submit another one.');
+      return;
+    }
+    setInvestmentId(globalThis.crypto?.randomUUID?.() || `investment-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    setInvFormData({ round: 'Seed', year: new Date().getFullYear().toString(), amount: '' });
     setShowInvModal(true);
   };
 
@@ -590,6 +614,7 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
         },
         body: JSON.stringify({
           connectionId: currentConnectionId,
+          investmentId,
           role: currentUser.role, // 'founder' | 'investor'
           data: invFormData
         })
@@ -598,6 +623,7 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
       if (!res.ok) throw new Error(data.error || `Confirmation failed (${res.status})`);
 
       setInvStatus(data.status || 'PENDING_FOUNDER');
+      setInvestmentId(data.investmentId || investmentId);
       setSubmissionFeedback(data.status === 'PENDING_FOUNDER' ? 'Investment details sent to the founder for review.' : 'Investment details saved.');
       setShowInvModal(false);
     } catch (e) {
@@ -606,12 +632,12 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
     }
   };
 
-  const respondToInvestment = async (decision: 'ACCEPTED' | 'REJECTED') => {
+  const respondToInvestment = async (decision: 'ACCEPTED' | 'REJECTED', reportId = investmentId) => {
     if (!currentConnectionId) return;
     try {
       const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
       const route = currentUser.isDemo ? '/api/demo-investments' : '/api/investments';
-      const res = await apiFetch(`${apiUrl}${route}/respond`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-user-id': currentUser.id }, body: JSON.stringify({ connectionId: currentConnectionId, decision }) });
+      const res = await apiFetch(`${apiUrl}${route}/respond`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-user-id': currentUser.id }, body: JSON.stringify({ connectionId: currentConnectionId, investmentId: reportId, decision }) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Could not record your decision.');
       setInvStatus(data.status);
@@ -1005,12 +1031,12 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
                     className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2 rounded-full shadow-lg shadow-indigo-200 transition-all font-bold text-xs uppercase tracking-wider animate-pulse ring-4 ring-indigo-50"
                   >
                     <Briefcase className="w-4 h-4" />
-                    Report Investment
+                    Add Investment Stage
                   </button>}
                 </div>
                 {/* Mobile Report Icon only */}
                 <div className="justify-self-center sm:hidden">
-                  {currentUser.role === 'investor' && <button onClick={handleReportInvestment} className="p-2 bg-indigo-600 text-white rounded-full shadow-md"><Briefcase className="w-4 h-4" /></button>}
+                  {currentUser.role === 'investor' && <button onClick={handleReportInvestment} title="Add investment stage" className="p-2 bg-indigo-600 text-white rounded-full shadow-md"><Briefcase className="w-4 h-4" /></button>}
                 </div>
 
 
@@ -1040,6 +1066,31 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
                 </div>
               )}
               {connectionRemoval.status === 'ACCEPTED' && <div className="bg-slate-100 border-b border-slate-200 px-4 py-3 text-sm font-semibold text-slate-700">Both people agreed to remove this connection. The connection record is retained for history.</div>}
+              <div className="border-b border-slate-200 bg-white px-4 py-4">
+                {(() => {
+                  const stageOrder = FUNDING_STAGES.map(stage => stage.name);
+                  const accepted = investmentReports.filter(report => report.status === 'ACCEPTED');
+                  const latest = [...accepted].sort((a, b) => stageOrder.indexOf(b.round) - stageOrder.indexOf(a.round))[0];
+                  const stageNumber = latest ? stageOrder.indexOf(latest.round) + 1 : 0;
+                  return <>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div><p className="text-xs font-bold uppercase tracking-wide text-slate-500">Funding progress</p>
+                        <p className="mt-1 text-sm font-bold text-slate-900">{latest ? `Latest confirmed stage: ${latest.round} · Stage ${stageNumber} of ${FUNDING_STAGES.length}` : 'No confirmed funding stage yet'}</p>
+                      </div>
+                      {investmentReports.some(report => report.status === 'PENDING_FOUNDER') && <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800">Stage awaiting founder review</span>}
+                    </div>
+                    <div className="mt-3 flex gap-1.5" aria-label="Funding stage progress">
+                      {FUNDING_STAGES.map((stage, index) => <div key={stage.name} title={stage.name} className={`h-2 flex-1 rounded-full ${index < stageNumber ? 'bg-indigo-600' : 'bg-slate-200'}`} />)}
+                    </div>
+                    {investmentReports.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{investmentReports.map(report => <span key={report.investmentId} className={`rounded-lg border px-2.5 py-1.5 text-xs ${report.status === 'ACCEPTED' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : report.status === 'PENDING_FOUNDER' ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-slate-200 bg-slate-50 text-slate-600'}`}><b>{report.round}</b> · {report.year} · ${report.amount} · {report.status === 'ACCEPTED' ? 'Confirmed' : report.status === 'PENDING_FOUNDER' ? 'Awaiting review' : report.status === 'REJECTED' ? 'Not approved' : 'Removed'}</span>)}</div>}
+                    <details className="mt-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+                      <summary className="cursor-pointer text-xs font-bold text-slate-700">What do the funding stages mean?</summary>
+                      <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-slate-600">{FUNDING_STAGES.map(stage => <li key={stage.name}><b>{stage.name}:</b> {stage.help}</li>)}</ul>
+                      <p className="mt-2 text-[11px] leading-relaxed text-slate-500">These are common patterns, not required steps. A startup may skip stages or stop earlier. IPO means the company offers shares to the public, so it is outside these private funding records.</p>
+                    </details>
+                  </>;
+                })()}
+              </div>
               {connectionRemoval.status !== 'ACCEPTED' && connectionRemoval.status !== 'PENDING' && (
                 <div className="px-4 py-2 bg-slate-50 border-b border-slate-100 flex justify-end"><button onClick={() => void requestRemoval('connection')} className="text-xs font-bold text-slate-500 hover:text-red-700">Request connection removal</button></div>
               )}
@@ -1051,12 +1102,12 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
                   <button onClick={() => setShowInvModal(true)} className="bg-blue-700 text-white px-4 py-2 rounded-lg text-xs font-bold">Enter details</button>
                 </div>
               )}
-              {invStatus === 'PENDING_FOUNDER' && currentUser.role === 'founder' && (
-                <div className="bg-amber-50 border-b border-amber-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-                  <span className="text-sm font-semibold text-amber-950">The investor reported {invFormData.round} {invFormData.year} for ${invFormData.amount}. Accept or reject these details.</span>
-                  <div className="flex gap-2"><button onClick={() => respondToInvestment('REJECTED')} className="rounded-lg border border-red-300 bg-white px-4 py-2 text-xs font-bold text-red-700">Reject</button><button onClick={() => respondToInvestment('ACCEPTED')} className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-bold text-white">Accept details</button></div>
+              {currentUser.role === 'founder' && investmentReports.filter(report => report.status === 'PENDING_FOUNDER').map(report => (
+                <div key={report.investmentId} className="bg-amber-50 border-b border-amber-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                  <span className="text-sm font-semibold text-amber-950">The investor reported {report.round} {report.year} for ${report.amount}. Accept or reject this stage.</span>
+                  <div className="flex gap-2"><button onClick={() => respondToInvestment('REJECTED', report.investmentId)} className="rounded-lg border border-red-300 bg-white px-4 py-2 text-xs font-bold text-red-700">Reject</button><button onClick={() => respondToInvestment('ACCEPTED', report.investmentId)} className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-bold text-white">Accept stage</button></div>
                 </div>
-              )}
+              ))}
               {invStatus === 'PENDING_FOUNDER' && currentUser.role === 'investor' && (
                 <div className="bg-blue-50/80 backdrop-blur-sm border-b border-blue-100 px-4 py-3 flex items-center justify-between animate-in slide-in-from-top-2 z-0">
                   <div className="flex items-center gap-3">
@@ -1275,11 +1326,17 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
                   <Briefcase className="w-6 h-6 text-blue-600" />
                 </div>
                 <h2 className="text-xl font-bold text-slate-900 mb-1">
-                  Submit Investment Details
+                  Record an Investment Stage
                 </h2>
                   <p className="text-sm text-slate-500 leading-relaxed">
-                  Submit the round, year, and amount you invested. The founder will review these details and accept or reject them.
+                  Record one funding stage at a time. The founder reviews this stage before another one can be added.
                 </p>
+              </div>
+
+              <div className="mb-5 rounded-2xl border border-indigo-100 bg-indigo-50/70 p-4">
+                <p className="text-sm font-bold text-indigo-950">Funding stages in simple words</p>
+                <ol className="mt-2 space-y-1.5 text-xs leading-relaxed text-indigo-950">{FUNDING_STAGES.map((stage, index) => <li key={stage.name}><b>{index + 1}. {stage.name}:</b> {stage.help}</li>)}</ol>
+                <p className="mt-2 text-[11px] leading-relaxed text-indigo-800">These are common patterns, not required steps. A company may skip a stage. IPO is when shares are offered to the public, so it is outside these private investment records.</p>
               </div>
 
               <div className="space-y-5">
@@ -1303,6 +1360,7 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
                 <div className="space-y-4">
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1.5">Investment Round</label>
+                    <p className="mb-2 text-xs leading-relaxed text-slate-500">{FUNDING_STAGES.find(stage => stage.name === invFormData.round)?.help}</p>
                     <div className="relative">
                       <select
                         value={invFormData.round}
@@ -1348,6 +1406,8 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
                 </div>
               </div>
 
+              <p className="mt-4 rounded-xl bg-slate-50 p-3 text-[11px] leading-relaxed text-slate-600">This creates a shared record for the founder and investor to review. It does not move money or create a legal investment agreement.</p>
+
               {submissionFeedback && (
                 <div className={`mt-5 p-3 rounded-xl text-xs font-bold flex items-center gap-2 ${submissionFeedback.includes('Mismatch') ? 'bg-red-50 text-red-600 border border-red-100' : 'bg-green-50 text-green-600 border border-green-100'}`}>
                   {submissionFeedback.includes('Mismatch') ? <AlertTriangle className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
@@ -1388,6 +1448,7 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
     </div >
   );
 }
+
 
 
 
