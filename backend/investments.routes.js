@@ -1,4 +1,5 @@
 const express = require('express');
+const { randomUUID } = require('crypto');
 const normalizeAmount = value => String(value ?? '').replace(/[^0-9.]/g, '').replace(/\.00$/, '');
 const router = express.Router();
 const neo4j = require('neo4j-driver');
@@ -31,13 +32,34 @@ router.get('/status/:connectionId', async (req, res) => {
               ELSE 'conn_' + toString(other.id) + '_' + toString(me.id) END AS pairId
             WHERE pairId = $connectionId
             MATCH (r:InvestmentReport {connectionId: pairId})
-            RETURN r ORDER BY r.updated_at DESC
+            RETURN DISTINCT r ORDER BY r.updated_at DESC
         `, { connectionId, userId });
 
-        const report = result.records.map(rec => rec.get('r').properties).find(r => r.role === 'investor' && r.amount != null);
-        return report
-            ? res.json({ status: report.removalStatus === 'ACCEPTED' ? 'REMOVED' : (report.approvalStatus || 'PENDING_FOUNDER'), removalStatus: report.removalStatus || 'NONE', removalRequestedBy: report.removalRequestedBy, deal: report.removalStatus === 'ACCEPTED' ? undefined : { round: report.round, year: report.year, amount: report.amount }, investorId: report.submittedBy })
-            : res.json({ status: 'NONE' });
+        const reports = result.records.map(rec => {
+            const node = rec.get('r');
+            const report = node.properties;
+            return {
+                investmentId: report.investmentId || node.elementId,
+                round: report.round,
+                year: report.year,
+                amount: report.amount,
+                status: report.removalStatus === 'ACCEPTED' ? 'REMOVED' : (report.approvalStatus || 'PENDING_FOUNDER'),
+                removalStatus: report.removalStatus || 'NONE',
+                removalRequestedBy: report.removalRequestedBy,
+                submittedBy: report.submittedBy,
+                updatedAt: report.updated_at,
+            };
+        }).filter(report => report.amount != null);
+        const current = reports.find(report => report.status === 'PENDING_FOUNDER') || reports[0];
+        return res.json({
+            status: current?.status || 'NONE',
+            removalStatus: current?.removalStatus || 'NONE',
+            removalRequestedBy: current?.removalRequestedBy,
+            deal: current && current.status !== 'REMOVED' ? { round: current.round, year: current.year, amount: current.amount } : undefined,
+            investorId: current?.submittedBy,
+            investmentId: current?.investmentId,
+            reports,
+        });
 
     } catch (e) {
         console.error("Inv Status Error:", e);
@@ -50,7 +72,9 @@ router.get('/status/:connectionId', async (req, res) => {
 router.post('/remove-request', async (req, res) => {
     const userId = String(req.auth?.id || '');
     const connectionId = String(req.body?.connectionId || '');
+    const investmentId = String(req.body?.investmentId || '');
     if (!userId || !connectionId) return res.status(400).json({ error: 'A connection is required.' });
+    if (!investmentId) return res.status(400).json({ error: 'Choose the investment stage to remove.' });
     const session = driver.session();
     try {
         const result = await session.run(`
@@ -60,11 +84,12 @@ router.post('/remove-request', async (req, res) => {
               ELSE 'conn_' + toString(other.id) + '_' + toString(me.id) END AS pairId
             WHERE pairId = $connectionId
             MATCH (r:InvestmentReport {connectionId: pairId, role: 'investor', approvalStatus: 'ACCEPTED'})
-            WHERE r.amount IS NOT NULL AND coalesce(r.removalStatus, 'NONE') IN ['NONE', 'REJECTED']
+            WHERE coalesce(r.investmentId, elementId(r)) = $investmentId
+              AND r.amount IS NOT NULL AND coalesce(r.removalStatus, 'NONE') IN ['NONE', 'REJECTED']
             SET r.removalStatus = 'PENDING', r.removalRequestedBy = $userId,
                 r.removalRequestedAt = datetime(), r.updated_at = datetime()
             RETURN r.removalStatus AS status
-        `, { userId, connectionId });
+        `, { userId, connectionId, investmentId });
         if (!result.records.length) return res.status(409).json({ error: 'No confirmed investment is available to remove, or a request is already pending.' });
         res.json({ removalStatus: result.records[0].get('status') });
     } catch (error) {
@@ -76,8 +101,9 @@ router.post('/remove-request', async (req, res) => {
 router.post('/remove-respond', async (req, res) => {
     const userId = String(req.auth?.id || '');
     const connectionId = String(req.body?.connectionId || '');
+    const investmentId = String(req.body?.investmentId || '');
     const decision = String(req.body?.decision || '').toUpperCase();
-    if (!userId || !connectionId || !['ACCEPTED', 'REJECTED'].includes(decision)) return res.status(400).json({ error: 'A valid decision is required.' });
+    if (!userId || !connectionId || !investmentId || !['ACCEPTED', 'REJECTED'].includes(decision)) return res.status(400).json({ error: 'A valid stage removal decision is required.' });
     const session = driver.session();
     try {
         const result = await session.run(`
@@ -87,11 +113,12 @@ router.post('/remove-respond', async (req, res) => {
               ELSE 'conn_' + toString(other.id) + '_' + toString(me.id) END AS pairId
             WHERE pairId = $connectionId
             MATCH (r:InvestmentReport {connectionId: pairId, role: 'investor', approvalStatus: 'ACCEPTED'})
-            WHERE r.removalStatus = 'PENDING' AND r.removalRequestedBy <> $userId
+            WHERE coalesce(r.investmentId, elementId(r)) = $investmentId
+              AND r.removalStatus = 'PENDING' AND r.removalRequestedBy <> $userId
             SET r.removalStatus = $decision, r.removalRespondedBy = $userId,
                 r.removalRespondedAt = datetime(), r.updated_at = datetime()
             RETURN r.removalStatus AS status
-        `, { userId, connectionId, decision });
+        `, { userId, connectionId, decision, investmentId });
         if (!result.records.length) return res.status(409).json({ error: 'No investment removal request is waiting for your agreement.' });
         res.json({ removalStatus: result.records[0].get('status') });
     } catch (error) {
@@ -139,11 +166,20 @@ router.post('/report', async (req, res) => {
 router.post('/confirm', async (req, res) => {
     const { connectionId, data } = req.body || {};
     const userId = String(req.auth?.id || '');
+    const investmentId = String(req.body?.investmentId || randomUUID());
     if (!connectionId || !data || typeof data !== 'object' || Array.isArray(data)) {
         return res.status(400).json({ error: "Missing data" });
     }
     if (!userId || req.auth?.role !== 'investor') {
         return res.status(403).json({ error: 'Only the investor can submit investment details.' });
+    }
+
+    const round = String(data.round || '').trim();
+    const year = String(data.year || '').trim();
+    const amount = normalizeAmount(data.amount);
+    const allowedRounds = new Set(['Pre-seed', 'Seed', 'Series A', 'Series B', 'Series C+']);
+    if (!allowedRounds.has(round) || !/^\d{4}$/.test(year) || !(Number(amount) > 0)) {
+        return res.status(400).json({ error: 'Choose a funding stage and enter a valid four-digit year and amount.' });
     }
 
     const session = driver.session();
@@ -160,9 +196,30 @@ router.post('/confirm', async (req, res) => {
             return res.status(403).json({ error: 'You can only submit investment details for a connected founder.' });
         }
 
+        const pending = await session.run(`
+            MATCH (r:InvestmentReport {connectionId: $connectionId, role: 'investor'})
+            WHERE r.amount IS NOT NULL
+              AND coalesce(r.approvalStatus, 'PENDING_FOUNDER') = 'PENDING_FOUNDER'
+              AND coalesce(r.investmentId, elementId(r)) <> $investmentId
+            RETURN r LIMIT 1
+        `, { connectionId: String(connectionId), investmentId });
+        if (pending.records.length) {
+            return res.status(409).json({ error: 'Wait for the founder to review the current stage before submitting another.' });
+        }
+
+        const prior = await session.run(`
+            MATCH (r:InvestmentReport {connectionId: $connectionId})
+            WHERE coalesce(r.investmentId, elementId(r)) = $investmentId
+            RETURN r.approvalStatus AS status
+        `, { connectionId: String(connectionId), investmentId });
+        if (prior.records[0]?.get('status') === 'ACCEPTED') {
+            return res.status(409).json({ error: 'The founder already accepted this stage. Add a new stage instead.' });
+        }
+
         await session.run(`
-            MERGE (r:InvestmentReport {connectionId: $connectionId, submittedBy: $submittedBy})
+            MERGE (r:InvestmentReport {connectionId: $connectionId, investmentId: $investmentId})
             SET r.role = 'investor',
+                r.submittedBy = $submittedBy,
                 r.round = $round,
                 r.year = $year,
                 r.amount = $amount,
@@ -171,12 +228,13 @@ router.post('/confirm', async (req, res) => {
         `, {
             connectionId: String(connectionId),
             submittedBy: userId,
-            round: String(data.round || '').trim().slice(0, 120),
-            year: String(data.year || '').trim().slice(0, 20),
-            amount: String(data.amount || '').trim().slice(0, 80)
+            investmentId,
+            round,
+            year,
+            amount,
         });
 
-        res.json({ status: 'PENDING_FOUNDER' });
+        res.json({ status: 'PENDING_FOUNDER', investmentId });
     } catch (e) {
         console.error("Inv Confirm Error:", e);
         res.status(500).json({ error: "Server Error" });
@@ -186,10 +244,10 @@ router.post('/confirm', async (req, res) => {
 });
 
 router.post('/respond', async (req, res) => {
-    const { connectionId, decision } = req.body || {};
+    const { connectionId, decision, investmentId } = req.body || {};
     const userId = String(req.auth?.id || '');
     const status = String(decision || '').toUpperCase();
-    if (!connectionId || !userId || !['ACCEPTED', 'REJECTED'].includes(status)) return res.status(400).json({ error: 'A valid founder decision is required.' });
+    if (!connectionId || !userId || !investmentId || !['ACCEPTED', 'REJECTED'].includes(status)) return res.status(400).json({ error: 'A valid stage decision is required.' });
     if (req.auth?.role !== 'founder') return res.status(403).json({ error: 'Only the founder can accept or reject this report.' });
     const session = driver.session();
     try {
@@ -199,14 +257,16 @@ router.post('/respond', async (req, res) => {
                 THEN 'conn_' + toString(me.id) + '_' + toString(investor.id)
                 ELSE 'conn_' + toString(investor.id) + '_' + toString(me.id) END AS pairId
             WHERE pairId = $connectionId
-            MATCH (r:InvestmentReport {connectionId: pairId, submittedBy: toString(investor.id), role: 'investor'})
-            WHERE r.amount IS NOT NULL AND coalesce(r.approvalStatus, 'PENDING_FOUNDER') = 'PENDING_FOUNDER'
+            MATCH (r:InvestmentReport {connectionId: pairId, role: 'investor'})
+            WHERE coalesce(r.investmentId, elementId(r)) = $investmentId
+              AND toString(r.submittedBy) = toString(investor.id)
+              AND r.amount IS NOT NULL AND coalesce(r.approvalStatus, 'PENDING_FOUNDER') = 'PENDING_FOUNDER'
             SET r.approvalStatus = $status, r.reviewedBy = $userId, r.reviewedAt = datetime(), r.updated_at = datetime()
             RETURN r.round AS round, r.year AS year, r.amount AS amount, r.approvalStatus AS status
-        `, { connectionId: String(connectionId), status, userId });
-        if (!result.records.length) return res.status(409).json({ error: 'There is no pending investor report to review.' });
+        `, { connectionId: String(connectionId), status, userId, investmentId: String(investmentId) });
+        if (!result.records.length) return res.status(409).json({ error: 'There is no pending investment stage to review.' });
         const row = result.records[0];
-        res.json({ status: row.get('status'), deal: { round: row.get('round'), year: row.get('year'), amount: row.get('amount') } });
+        res.json({ status: row.get('status'), investmentId, deal: { round: row.get('round'), year: row.get('year'), amount: row.get('amount') } });
     } catch (error) {
         console.error('Investment decision failed:', error);
         res.status(500).json({ error: 'Could not record the founder decision.' });
@@ -315,5 +375,6 @@ router.get('/updates', async (req, res) => {
 });
 
 module.exports = router;
+
 
 
