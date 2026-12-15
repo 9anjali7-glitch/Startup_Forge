@@ -56,6 +56,7 @@ const ActionItem = ({ icon, label, onClick, badge, active }: { icon: any, label:
 export function NotificationsPage({ currentUser, demoConnectionRequests = [], demoAcceptedConnections = [], onViewJob, onNavigateToChat, onNavigate, onSearch, onQueryChange, ragResults, isSearching }: NotificationsPageProps) {
     const [searchQuery, setSearchQuery] = useState('');
     const [notifications, setNotifications] = useState<any[]>([]);
+    const [incomingRemovalRequests, setIncomingRemovalRequests] = useState<Array<{ requestId: string; requesterId?: string; requesterName: string; requesterHeadline?: string }>>([]);
     const [companyUpdates, setCompanyUpdates] = useState<any[]>([]);
     const [portfolioModel, setPortfolioModel] = useState<{ growthRate: number; projectedValue: number; baseValue: number; basis: string } | null>(null);
     const [publicFilings, setPublicFilings] = useState<any[]>([]);
@@ -115,6 +116,58 @@ export function NotificationsPage({ currentUser, demoConnectionRequests = [], de
         document.addEventListener('mousedown', handleClickOutside);
         return () => document.removeEventListener('mousedown', handleClickOutside);
     }, [isSearchExpanded]);
+
+    useEffect(() => {
+        if (!currentUser?.id) return;
+        let active = true;
+        const loadRemovalRequests = async () => {
+            if (document.visibilityState === 'hidden') return;
+            try {
+                const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+                const route = currentUser.isDemo
+                    ? `/api/demo-connections/${encodeURIComponent(String(currentUser.id))}/removal-incoming`
+                    : '/connections/removal-requests/incoming';
+                const response = await apiFetch(`${apiUrl}${route}`, { headers: { 'x-user-id': String(currentUser.id) } });
+                if (!response.ok) return;
+                const data = await response.json();
+                if (active) setIncomingRemovalRequests(Array.isArray(data) ? data : []);
+            } catch (error) {
+                console.error('Incoming connection removal requests failed:', error);
+            }
+        };
+        const onVisibilityChange = () => { if (document.visibilityState === 'visible') void loadRemovalRequests(); };
+        void loadRemovalRequests();
+        const timer = window.setInterval(loadRemovalRequests, 5000);
+        document.addEventListener('visibilitychange', onVisibilityChange);
+        return () => {
+            active = false;
+            window.clearInterval(timer);
+            document.removeEventListener('visibilitychange', onVisibilityChange);
+        };
+    }, [currentUser?.id, currentUser?.isDemo]);
+
+    const respondToRemovalRequest = async (request: { requestId: string }, decision: 'ACCEPTED' | 'REJECTED') => {
+        try {
+            const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+            const route = currentUser.isDemo
+                ? `/api/demo-connections/${encodeURIComponent(request.requestId)}/remove-respond`
+                : '/connections/remove-respond';
+            const body = currentUser.isDemo
+                ? { userId: String(currentUser.id), decision }
+                : { requestId: request.requestId, decision };
+            const response = await apiFetch(`${apiUrl}${route}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'x-user-id': String(currentUser.id) },
+                body: JSON.stringify(body),
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.error || 'Could not update this removal request.');
+            setIncomingRemovalRequests(previous => previous.filter(item => item.requestId !== request.requestId));
+            if (decision === 'ACCEPTED') window.dispatchEvent(new Event('startupforge:connection-removed'));
+        } catch (error) {
+            window.alert(error instanceof Error ? error.message : 'Could not update this removal request.');
+        }
+    };
 
     useEffect(() => {
         if (!currentUser?.id) return;
@@ -378,6 +431,21 @@ export function NotificationsPage({ currentUser, demoConnectionRequests = [], de
 
                             <div className="space-y-4">
 
+                                {incomingRemovalRequests.map(request => (
+                                    <div key={request.requestId} role="group" aria-label="Pending connection removal request" className="rounded-xl border border-amber-300 bg-amber-50 p-4">
+                                        <div className="flex flex-wrap items-start justify-between gap-3">
+                                            <div>
+                                                <p className="font-bold text-amber-950">{request.requesterName || 'A connection'} requested to disconnect.</p>
+                                                {request.requesterHeadline && <p className="mt-1 text-sm text-amber-800">{request.requesterHeadline}</p>}
+                                                <p className="mt-1 text-xs text-amber-800">Choose whether to agree. The connection closes only after you agree.</p>
+                                            </div>
+                                            <div className="flex shrink-0 gap-2">
+                                                <button type="button" onClick={() => void respondToRemovalRequest(request, 'REJECTED')} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700">Keep connection</button>
+                                                <button type="button" onClick={() => void respondToRemovalRequest(request, 'ACCEPTED')} className="rounded-lg bg-red-600 px-3 py-2 text-xs font-bold text-white">Agree to disconnect</button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                ))}
                                 {/* Section 1: Connections */}
                                 <div>
                                     <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3 px-1">Recent Connections</h3>
@@ -418,7 +486,7 @@ export function NotificationsPage({ currentUser, demoConnectionRequests = [], de
                                                 )}
                                             </div>
                                         ))}
-                                        {notifications.length === 0 && !refreshing && <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-5 text-sm text-slate-600"><p className="font-semibold text-slate-800">You’re all caught up</p><p className="mt-1">New connection requests and accepted connections will appear here. Find people in Network to get started.</p><button onClick={() => onNavigate('network')} className="mt-3 font-bold text-indigo-600 hover:text-indigo-800">Explore Network →</button></div>}
+                                        {notifications.length === 0 && incomingRemovalRequests.length === 0 && !refreshing && <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-5 text-sm text-slate-600"><p className="font-semibold text-slate-800">You’re all caught up</p><p className="mt-1">New connection requests and accepted connections will appear here. Find people in Network to get started.</p><button onClick={() => onNavigate('network')} className="mt-3 font-bold text-indigo-600 hover:text-indigo-800">Explore Network →</button></div>}
                                     </div>
                                 </div>
 
