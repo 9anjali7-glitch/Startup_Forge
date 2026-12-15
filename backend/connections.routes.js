@@ -323,8 +323,7 @@ router.get('/remove-status/:connectionId', async (req, res) => {
     const session = driver.session();
     try {
         const result = await session.run(`
-            MATCH (me)-[r:CONNECTION_REMOVAL_REQUEST]-(other)
-            WHERE toString(me.id) IN $userIdAliases OR elementId(me) = $userElementId
+            MATCH (me {id: $userId})-[r:CONNECTION_REMOVAL_REQUEST]-(other)
             WITH me, other, r,
                 CASE WHEN toString(me.id) <= toString(other.id)
                     THEN 'conn_' + toString(me.id) + '_' + toString(other.id)
@@ -332,7 +331,7 @@ router.get('/remove-status/:connectionId', async (req, res) => {
             WHERE pairId = $connectionId
             RETURN r.status AS status, r.requestedBy AS requestedBy, elementId(r) AS requestId
             ORDER BY r.requestedAt DESC LIMIT 1
-        `, { userId, connectionId, ...graphIdLookup(userId) });
+        `, { userId, connectionId });
         if (!result.records.length) return res.json({ status: 'NONE' });
         const row = result.records[0];
         res.json({ status: row.get('status'), requestedBy: row.get('requestedBy'), requestId: row.get('requestId') });
