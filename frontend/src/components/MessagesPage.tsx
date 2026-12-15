@@ -1103,9 +1103,22 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
                 </div>
               )}
               {currentUser.role === 'founder' && investmentReports.filter(report => report.status === 'PENDING_FOUNDER').map(report => (
-                <div key={report.investmentId} className="bg-amber-50 border-b border-amber-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-                  <span className="text-sm font-semibold text-amber-950">The investor reported {report.round} {report.year} for ${report.amount}. Accept or reject this stage.</span>
-                  <div className="flex gap-2"><button onClick={() => respondToInvestment('REJECTED', report.investmentId)} className="rounded-lg border border-red-300 bg-white px-4 py-2 text-xs font-bold text-red-700">Reject</button><button onClick={() => respondToInvestment('ACCEPTED', report.investmentId)} className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-bold text-white">Accept stage</button></div>
+                <div key={report.investmentId} className="bg-amber-50 border-b border-amber-200 px-4 py-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-bold text-amber-950">Review the investment details from {selectedUser.userName}</p>
+                      <p className="mt-1 text-xs text-amber-900">Check each value below before confirming this stage. Accepting records that you and the investor agree on these details.</p>
+                    </div>
+                    <div className="flex gap-2">
+                      <button onClick={() => respondToInvestment('REJECTED', report.investmentId)} className="rounded-lg border border-red-300 bg-white px-4 py-2 text-xs font-bold text-red-700">Reject details</button>
+                      <button onClick={() => respondToInvestment('ACCEPTED', report.investmentId)} className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-bold text-white">Confirm details</button>
+                    </div>
+                  </div>
+                  <dl className="mt-3 grid grid-cols-1 gap-2 rounded-xl border border-amber-200 bg-white/80 p-3 text-sm sm:grid-cols-3">
+                    <div><dt className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Funding stage</dt><dd className="mt-0.5 font-bold text-slate-900">{report.round}</dd></div>
+                    <div><dt className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Amount (USD)</dt><dd className="mt-0.5 font-bold text-slate-900">${report.amount}</dd></div>
+                    <div><dt className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Year</dt><dd className="mt-0.5 font-bold text-slate-900">{report.year}</dd></div>
+                  </dl>
                 </div>
               ))}
               {invStatus === 'PENDING_FOUNDER' && currentUser.role === 'investor' && (
@@ -1315,17 +1328,17 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
       {/* Investment Confirmation Modal */}
       {
         showInvModal && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-md">
-            <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl p-6 relative animate-in zoom-in-95 ring-1 ring-white/50">
-              <button onClick={() => setShowInvModal(false)} className="absolute top-4 right-4 p-1 text-slate-400 hover:text-slate-600 hover:bg-slate-50 rounded-full transition-all">
+          <div className="fixed inset-0 z-[100] flex items-start sm:items-center justify-center overflow-y-auto p-3 sm:p-4 bg-slate-900/40 backdrop-blur-md" onMouseDown={event => { if (event.target === event.currentTarget) setShowInvModal(false); }}>
+            <div role="dialog" aria-modal="true" aria-labelledby="investment-modal-title" className="bg-white rounded-3xl w-full max-w-lg max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain shadow-2xl p-5 sm:p-6 relative animate-in zoom-in-95 ring-1 ring-white/50">
+              <button aria-label="Close investment details" onClick={() => setShowInvModal(false)} className="sticky top-0 z-20 float-right -mr-1 -mt-1 p-2 text-slate-500 bg-white/95 hover:text-slate-900 hover:bg-slate-100 rounded-full shadow-sm transition-all">
                 <X className="w-5 h-5" />
               </button>
 
-              <div className="mb-6">
+              <div className="mb-6 clear-both">
                 <div className="w-12 h-12 bg-blue-50 rounded-2xl flex items-center justify-center mb-4">
                   <Briefcase className="w-6 h-6 text-blue-600" />
                 </div>
-                <h2 className="text-xl font-bold text-slate-900 mb-1">
+                <h2 id="investment-modal-title" className="text-xl font-bold text-slate-900 mb-1">
                   Record an Investment Stage
                 </h2>
                   <p className="text-sm text-slate-500 leading-relaxed">
@@ -1333,11 +1346,11 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
                 </p>
               </div>
 
-              <div className="mb-5 rounded-2xl border border-indigo-100 bg-indigo-50/70 p-4">
-                <p className="text-sm font-bold text-indigo-950">Funding stages in simple words</p>
+              <details className="mb-5 rounded-2xl border border-indigo-100 bg-indigo-50/70 p-4">
+                <summary className="cursor-pointer text-sm font-bold text-indigo-950">Funding stages in simple words</summary>
                 <ol className="mt-2 space-y-1.5 text-xs leading-relaxed text-indigo-950">{FUNDING_STAGES.map((stage, index) => <li key={stage.name}><b>{index + 1}. {stage.name}:</b> {stage.help}</li>)}</ol>
                 <p className="mt-2 text-[11px] leading-relaxed text-indigo-800">These are common patterns, not required steps. A company may skip a stage. IPO is when shares are offered to the public, so it is outside these private investment records.</p>
-              </div>
+              </details>
 
               <div className="space-y-5">
                 {/* Auto-filled names */}
