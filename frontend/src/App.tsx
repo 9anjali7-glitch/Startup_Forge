@@ -809,6 +809,32 @@ function App() {
       fResults = mergeLocal(fResults, localMatches(foundersData as any[], 'founder'));
       iResults = mergeLocal(iResults, localMatches(investorsData as any[], 'investor'));
 
+      // Search services can return database or graph IDs that the profile
+      // page cannot resolve locally. If the result names a bundled profile,
+      // route it through that profile's canonical app ID instead of allowing
+      // the profile page to fall back to the signed-in account.
+      const normalizePersonName = (value: unknown) => String(value || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+      const resolveCanonicalId = (item: { id: string; text: string }, role: 'founder' | 'investor') => {
+        const fields = new Map<string, string>();
+        item.text.split('.').forEach(part => {
+          const separator = part.indexOf(':');
+          if (separator < 0) return;
+          fields.set(part.slice(0, separator).trim().toLowerCase(), part.slice(separator + 1).trim());
+        });
+        const name = role === 'founder'
+          ? fields.get('founder') || fields.get('founder name') || fields.get('name')
+          : fields.get('investor name') || fields.get('name');
+        if (!name) return item;
+        if (role === 'founder') {
+          const index = (foundersData as any[]).findIndex(profile => normalizePersonName(profile.name) === normalizePersonName(name));
+          return index >= 0 ? { ...item, id: `founder-${index}` } : item;
+        }
+        const investor = (investorsData as any[]).find(profile => normalizePersonName(profile.name) === normalizePersonName(name));
+        return investor ? { ...item, id: `investor-${investor.id}` } : item;
+      };
+      fResults = fResults.map((item: { id: string; text: string }) => resolveCanonicalId(item, 'founder'));
+      iResults = iResults.map((item: { id: string; text: string }) => resolveCanonicalId(item, 'investor'));
+
       if (requestId === searchRequestId.current) {
         setRagResults({ founders: fResults, investors: iResults });
       }
