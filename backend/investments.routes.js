@@ -32,7 +32,7 @@ router.get('/status/:connectionId', async (req, res) => {
               ELSE 'conn_' + toString(other.id) + '_' + toString(me.id) END AS pairId
             WHERE pairId = $connectionId
             MATCH (r:InvestmentReport {connectionId: pairId})
-            RETURN r ORDER BY r.updated_at DESC
+            RETURN DISTINCT r ORDER BY r.updated_at DESC
         `, { connectionId, userId });
 
         const reports = result.records.map(rec => {
