@@ -146,16 +146,17 @@ export function NotificationsPage({ currentUser, demoConnectionRequests = [], de
                     return;
                 }
                 const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
-                const res = await apiFetch(`${apiUrl}/connections/notifications`, {
-                    headers: { 'x-user-id': currentUser.id }, signal: controller.signal
-                });
+                const headers = { 'x-user-id': currentUser.id };
+                // Start the independent investment feed now, but do not make
+                // connection alerts wait for its response.
+                const updatesPromise = apiFetch(`${apiUrl}/api/investments/updates`, { headers, signal: controller.signal }).catch(error => error);
+                const [res, requestsRes] = await Promise.all([
+                    apiFetch(`${apiUrl}/connections/notifications`, { headers, signal: controller.signal }),
+                    apiFetch(`${apiUrl}/connections/requests/incoming`, { headers, signal: controller.signal })
+                ]);
                 if (!res.ok) throw new Error(`Alerts returned HTTP ${res.status}`);
                 const data = await res.json();
                 if (!Array.isArray(data)) throw new Error('Alerts response was invalid');
-
-                const requestsRes = await apiFetch(`${apiUrl}/connections/requests/incoming`, {
-                    headers: { 'x-user-id': currentUser.id }, signal: controller.signal
-                });
                 const requests = requestsRes.ok ? await requestsRes.json() : [];
                 if (!Array.isArray(requests)) throw new Error('Connection request feed was invalid');
                 const acceptedNotifs = data.map((n: any) => ({
@@ -175,12 +176,16 @@ export function NotificationsPage({ currentUser, demoConnectionRequests = [], de
                     unread: !readIds().has(`req-${n.id}`), metadata: { page: 'network' }
                 }));
 
+                // Display connection activity as soon as those feeds arrive.
+                if (!active) return;
+                setNotifications([...requestNotifs, ...acceptedNotifs]);
+                setLastUpdated(new Date());
+
                 let updateData: any[] = [];
                 let updateFeedWarning: string | null = null;
                 try {
-                    const resUpdates = await apiFetch(`${apiUrl}/api/investments/updates`, {
-                        headers: { 'x-user-id': currentUser.id }, signal: controller.signal
-                    });
+                    const resUpdates = await updatesPromise;
+                    if (resUpdates instanceof Error) throw resUpdates;
                     if (!resUpdates.ok) throw new Error(`Investment updates returned HTTP ${resUpdates.status}`);
                     const parsedUpdates = await resUpdates.json();
                     if (!Array.isArray(parsedUpdates)) throw new Error('Investment updates response was invalid');
@@ -190,9 +195,7 @@ export function NotificationsPage({ currentUser, demoConnectionRequests = [], de
                     updateFeedWarning = error instanceof Error ? error.message : 'Investment updates are unavailable.';
                 }
                 if (!active) return;
-                setNotifications([...requestNotifs, ...acceptedNotifs]);
                 setCompanyUpdates(updateData.map((update: any, index: number) => ({ ...update, unread: !readIds().has(investmentAlertId(update, index)) })));
-                setLastUpdated(new Date());
                 setFeedError(updateFeedWarning);
             } catch (e) {
                 if (!controller.signal.aborted && active) setFeedError(e instanceof Error ? e.message : 'Unable to refresh alerts.');
@@ -202,7 +205,7 @@ export function NotificationsPage({ currentUser, demoConnectionRequests = [], de
             }
         };
         fetchNotifications();
-        const intervalId = window.setInterval(fetchNotifications, 15000);
+        const intervalId = window.setInterval(fetchNotifications, 8000);
         const onVisibilityChange = () => { if (document.visibilityState === 'visible') fetchNotifications(); };
         document.addEventListener('visibilitychange', onVisibilityChange);
         return () => { active = false; controller.abort(); window.clearInterval(intervalId); document.removeEventListener('visibilitychange', onVisibilityChange); };
