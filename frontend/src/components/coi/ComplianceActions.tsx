@@ -229,7 +229,7 @@ const ComplianceActions = ({
 
       {/* Raw Data Dialog */}
       <Dialog open={showRawData} onOpenChange={setShowRawData}>
-        <DialogContent className="max-w-3xl max-h-[80vh] overflow-hidden flex flex-col rounded-3xl">
+        <DialogContent className="z-[201] max-w-3xl max-h-[80vh] overflow-hidden flex flex-col rounded-3xl border-slate-200 bg-white text-slate-900 shadow-2xl">
           <DialogHeader>
             <DialogTitle>Conflict screening details</DialogTitle>
             <DialogDescription>
@@ -267,4 +267,5 @@ const ComplianceActions = ({
 };
 
 export default ComplianceActions;
+
 
