@@ -305,9 +305,9 @@ router.post('/remove-request', async (req, res) => {
                 CASE WHEN toString(me.id) <= toString(other.id) THEN other ELSE me END AS nodeB
             MERGE (nodeA)-[r:CONNECTION_REMOVAL_REQUEST]->(nodeB)
             ON CREATE SET r.status = 'PENDING', r.requestedBy = $userId, r.requestedAt = datetime()
-            ON MATCH SET r.status = CASE WHEN r.status = 'REJECTED' THEN 'PENDING' ELSE r.status END,
-                r.requestedBy = CASE WHEN r.status = 'REJECTED' THEN $userId ELSE r.requestedBy END,
-                r.requestedAt = CASE WHEN r.status = 'REJECTED' THEN datetime() ELSE r.requestedAt END
+            ON MATCH SET r.status = CASE WHEN r.status IN ['REJECTED', 'SUPERSEDED', 'ACCEPTED'] THEN 'PENDING' ELSE r.status END,
+                r.requestedBy = CASE WHEN r.status IN ['REJECTED', 'SUPERSEDED', 'ACCEPTED'] THEN $userId ELSE r.requestedBy END,
+                r.requestedAt = CASE WHEN r.status IN ['REJECTED', 'SUPERSEDED', 'ACCEPTED'] THEN datetime() ELSE r.requestedAt END
             RETURN r.status AS status
         `, { userId, connectionId, targetUserId, targetUserAliases: targetLookup.aliases, targetElementId: targetLookup.elementId, userIdAliases: userLookup.aliases, userElementId: userLookup.elementId });
         if (!result.records.length) return res.status(404).json({ error: 'This profile is not an active connection.' });
@@ -570,6 +570,14 @@ router.post('/accept/:id', async (req, res) => {
             SET r.status = 'ACCEPTED', r.responded_at = datetime()
             MERGE (s)-[:CONNECTED_TO]->(me)
             MERGE (me)-[:CONNECTED_TO]->(s)
+            WITH s, me, r
+            CALL {
+                WITH s, me
+                OPTIONAL MATCH (s)-[removal:CONNECTION_REMOVAL_REQUEST]-(me)
+                WHERE removal.status = 'ACCEPTED'
+                SET removal.status = 'SUPERSEDED', removal.supersededAt = datetime()
+                RETURN count(removal) AS superseded
+            }
             RETURN r.status as status
         `;
 
