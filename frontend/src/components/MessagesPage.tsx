@@ -462,7 +462,7 @@ export function MessagesPage({ gun, gunUser, currentUser, onViewProfile, targetU
         url = `${apiUrl}${route}/${kind === 'connection' ? 'remove-request' : 'remove-request'}`;
         body = kind === 'investment'
           ? { connectionId: currentConnectionId, investmentId: investmentRemoval.investmentId || investmentId }
-          : { connectionId: currentConnectionId };
+          : { connectionId: currentConnectionId, targetUserId: String(selectedConversation) };
       }
       const res = await apiFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-user-id': currentUser.id }, body: JSON.stringify(body) });
       const data = await res.json().catch(() => ({}));
