@@ -178,18 +178,40 @@ test('PostgreSQL and Neo4j integration: accounts, roles, connections, chat, inve
     assert.equal(investorConfirm.status, 200, JSON.stringify(investorConfirm.payload));
     assert.equal(investorConfirm.payload.status, 'PENDING_FOUNDER');
 
+    const secondStageWhilePending = await request('/api/investments/confirm', {
+      method: 'POST', token: investor.token, userId: investor.id,
+      body: { connectionId, data: { round: 'Series A', year: '2026', amount: '1000000' } },
+    });
+    assert.equal(secondStageWhilePending.status, 409);
+
     const investorRespond = await request('/api/investments/respond', {
       method: 'POST', token: investor.token, userId: investor.id,
-      body: { connectionId, decision: 'ACCEPTED' },
+      body: { connectionId, investmentId: investorConfirm.payload.investmentId, decision: 'ACCEPTED' },
     });
     assert.equal(investorRespond.status, 403);
 
     const founderRespond = await request('/api/investments/respond', {
       method: 'POST', token: founder.token, userId: founder.id,
-      body: { connectionId, decision: 'ACCEPTED' },
+      body: { connectionId, investmentId: investorConfirm.payload.investmentId, decision: 'ACCEPTED' },
     });
     assert.equal(founderRespond.status, 200, JSON.stringify(founderRespond.payload));
     assert.equal(founderRespond.payload.status, 'ACCEPTED');
+
+    const investorSecondStage = await request('/api/investments/confirm', {
+      method: 'POST', token: investor.token, userId: investor.id,
+      body: { connectionId, data: { round: 'Series A', year: '2026', amount: '1000000' } },
+    });
+    assert.equal(investorSecondStage.status, 200, JSON.stringify(investorSecondStage.payload));
+    const founderSecondStageRespond = await request('/api/investments/respond', {
+      method: 'POST', token: founder.token, userId: founder.id,
+      body: { connectionId, investmentId: investorSecondStage.payload.investmentId, decision: 'ACCEPTED' },
+    });
+    assert.equal(founderSecondStageRespond.status, 200, JSON.stringify(founderSecondStageRespond.payload));
+    const investmentStatus = await request(`/api/investments/status/${encodeURIComponent(connectionId)}`, {
+      token: investor.token, userId: investor.id,
+    });
+    assert.equal(investmentStatus.status, 200, JSON.stringify(investmentStatus.payload));
+    assert.equal(investmentStatus.payload.reports.filter(report => report.status === 'ACCEPTED').length, 2);
 
     const foreignReport = await request('/api/investments/report', {
       method: 'POST', token: unrelatedInvestor.token, userId: unrelatedInvestor.id, body: { connectionId },
@@ -220,3 +242,4 @@ test('PostgreSQL and Neo4j integration: accounts, roles, connections, chat, inve
     assert.equal(foreignHistory.status, 404);
   });
 });
+
